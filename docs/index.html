@@ -5,53 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>梅花签</title>
-<style>
-:root{--ink:#2b1614;--soft:#765450;--red:#b01e23;--line:#ead3cf}
-html{background:#fff}
-#fall{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-*{box-sizing:border-box;margin:0}
-[hidden]{display:none!important}
-body{min-height:100vh;min-height:100dvh;color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;padding:calc(20px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom))}
-main{max-width:430px;margin:auto}
-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}
-header b{font-weight:600;letter-spacing:.12em}
-.when,.note,dt{color:var(--soft);font-size:14px}
-.when{text-align:center;margin-top:26px}
-h1{color:var(--red);font:600 clamp(60px,21vw,92px)/1.1 "Songti SC","STSong","SimSun",serif;text-align:center;margin:8px 0;letter-spacing:.06em;text-indent:.06em}
-.gen{text-align:center;font-size:24px;font-weight:600;line-height:1.3;margin-bottom:6px}
-.say{text-align:center;font-size:18px;text-wrap:balance}
-.three{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:34px 0 26px}
-.three figure{text-align:center}
-.yao{display:grid;gap:7px}
-.yao i{display:flex;justify-content:space-between;height:8px}
-.yao i::before,.yao i::after{content:"";background:var(--red);height:100%;width:50%}
-.yao i.yin::before,.yao i.yin::after{width:39%}
-.yao i.mv{animation:mv 1.4s ease-in-out infinite}
-@keyframes mv{50%{opacity:.3}}
-figcaption{margin-top:12px;font-size:17px;line-height:1.35}
-figcaption small{display:block;color:var(--soft);font-size:14px}
-dl{border-top:1px solid var(--line)}
-dl div{display:grid;grid-template-columns:4.5em 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
-dd{overflow-wrap:anywhere;white-space:pre-line}
-.note{margin-top:18px}
-.one{white-space:nowrap;font-size:min(14px,3.9vw)}
-h2{font-size:22px;margin:28px 0 6px}
-button,input{font:inherit;border-radius:6px;border:1px solid var(--line);padding:10px 16px;min-height:46px}
-button{background:#fff;color:var(--red);cursor:pointer}
-#lang{padding:4px 12px;min-height:40px;font-size:14px}
-button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
-button:disabled{opacity:.45;cursor:default}
-button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--red);outline-offset:2px}
-input{width:100%;background:#fff;color:var(--ink);border-color:#a98680}
-input::placeholder{color:var(--soft)}
-label{display:block;margin:18px 0 6px}
-.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
-summary{cursor:pointer;margin-top:22px}
-#msg{min-height:1.7em;margin-top:8px}
-html[lang=en] body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
-html[lang=en] dl div{grid-template-columns:6.2em 1fr}
-@media(prefers-reduced-motion:reduce){.yao i.mv{animation:none;opacity:.6}}
-</style>
+<link rel="stylesheet" href="page.css?v=1">
 </head>
 <body>
 <canvas id="fall" aria-hidden="true"></canvas>
@@ -63,8 +17,11 @@ html[lang=en] dl div{grid-template-columns:6.2em 1fr}
 <h1 id="grade" lang="zh-CN"></h1>
 <p class="gen" id="gen" hidden></p>
 <p class="say" id="say"></p>
+<p class="tip" id="tip" hidden></p>
 <div class="three" id="three"></div>
 <dl id="how"></dl>
+<details id="yi" hidden><summary data-t="yi"></summary><dl id="yitext"></dl><p class="note" data-t="yiFrom"></p></details>
+<div class="row"><a class="btn" id="again" href="cast.html"></a></div>
 <p class="note one" data-t="note"></p>
 </section>
 
@@ -81,25 +38,17 @@ html[lang=en] dl div{grid-template-columns:6.2em 1fr}
 <dl id="stat" hidden></dl>
 <form id="uform"><label for="url" data-t="url"></label><input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://"><div class="row"><button id="save" data-t="save" disabled></button></div></form>
 <details><summary data-t="more"></summary><div class="row"><button id="test" data-t="test" disabled></button><button id="leds" data-t="leds" disabled></button><button id="boot" data-t="boot" disabled></button></div><p class="note" data-t="bootP"></p></details>
+<div class="row"><a class="btn" href="cast.html" data-t="try"></a></div>
 </section>
 </main>
+<script src="common.js?v=1"></script>
 <script>
 'use strict';
-const $=i=>document.getElementById(i);
-const TN=['','乾','兑','离','震','巽','坎','艮','坤'],XX=['','天','泽','火','雷','风','水','山','地'],EL=['','金','金','火','木','木','水','土','土'];
-const TRI=[0,7,3,5,1,6,2,4,0],NUM=[8,4,6,2,7,3,5,1],ELE=[0,3,3,1,0,0,4,2,2]; // 与固件 core/meihua.c 相同
-const HEX=`乾为天 天泽履 天火同人 天雷无妄 天风姤 天水讼 天山遁 天地否
-泽天夬 兑为泽 泽火革 泽雷随 泽风大过 泽水困 泽山咸 泽地萃
-火天大有 火泽睽 离为火 火雷噬嗑 火风鼎 火水未济 火山旅 火地晋
-雷天大壮 雷泽归妹 雷火丰 震为雷 雷风恒 雷水解 雷山小过 雷地豫
-风天小畜 风泽中孚 风火家人 风雷益 巽为风 风水涣 风山渐 风地观
-水天需 水泽节 水火既济 水雷屯 水风井 坎为水 水山蹇 水地比
-山天大畜 山泽损 山火贲 山雷颐 山风蛊 山水蒙 艮为山 山地剥
-地天泰 地泽临 地火明夷 地雷复 地风升 地水师 地山谦 坤为地`.split('\n').map(l=>l.trim().split(' '));
-const GR=['下下签','下签','中签','中上签','上签','上上签'];
 const L={zh:{
  name:'梅花签',other:'English',ben:'本卦',hu:'互卦',bian:'变卦',colon:'：',
  say:['宜静不宜动，先把手边的事收好，过了这阵再说。','眼下阻力稍大，缓一缓，换个时机更合适。','付出在前，回报在后，量力而行，别急着要结果。','主动权在自己手里，多用一分力，就多一分收获。','内外同心，稳稳当当，照原来的步子走就好。','外势来助，顺水行舟，想做的事放手去做。'],
+ tipStick:'先别急：长按签上的按键重放，等“下下”亮起来，把签倒过来看看。',tipWeb:'先别急：“下下”倒过来看，就是“上上”。',zong:'综卦',zongOf:n=>`倒过来看是${n}`,zongSame:n=>`倒过来还是${n}`,flip:'翻过来',unflip:'翻回去',
+ yi:'《易经》原文',gua:'卦辞',yao:'爻辞',yiFrom:'经文据《周易正义》通行本，转为简体。',again:'再起一卦',try:'在线起一卦',web:'在线起卦',
  note:'图个彩头，别当真哦！Ciallo～(∠・ω< )⌒☆',noTime:'未校时，只用随机数',mv:'动爻',ty:'体用',how:'起卦',
  cast:(r,d)=>[r&&`随机数 ${r.join('、')}`,d&&`农历 ${d}`].filter(Boolean).join('\n＋ '),
  badH:'这条链接里的卦象不完整',badP:'请再碰一次签背面上方的线圈，手机停留一秒左右。',
@@ -112,6 +61,8 @@ const L={zh:{
  name:'MEIHUA STICK',other:'中文',ben:'Now',hu:'Within',bian:'Becoming',colon:': ',
  gen:['Lowest fortune','Low fortune','Fair fortune','Good fortune','Great fortune','Supreme fortune'],
  say:['Stay still for now. Finish what is already in your hands and let this pass.','There is some resistance today. Slow down and pick a better moment.','You give first and receive later. Go at your own pace.','The lead is yours. A little more effort brings a little more reward.','Inside and outside agree. Keep going the way you are going.','The current is with you. Go ahead with what you have in mind.'],
+ tipStick:'Not so fast: hold the button to replay, and when 下下 lights up, turn the stick upside down.',tipWeb:'Not so fast: turn 下下 (lowest) upside down and it reads 上上 (supreme).',zong:'Reversed',zongOf:n=>`Upside down it is ${n}`,zongSame:n=>`Upside down it is still ${n}`,flip:'Turn over',unflip:'Turn back',
+ yi:'From the I Ching',gua:'Judgment',yao:'Line',yiFrom:'Translated by James Legge, 1882.',again:'Cast again',try:'Cast online',web:'Cast online',
  note:'Just for fun! Ciallo～(∠・ω< )⌒☆',noTime:'Clock not set, random numbers only',mv:'Moving line',ty:'Relation',how:'Cast from',
  cast:(r,d)=>[r&&`Random numbers ${r.join(', ')}`,d&&`Lunar date: ${d}`].filter(Boolean).join('\n+ '),
  badH:'This link is incomplete',badP:'Tap the coil at the top of the back again and hold your phone there for about a second.',
@@ -123,33 +74,17 @@ const L={zh:{
 }};
 const FWERR={'时间不对':'Invalid time','32K 晶振没有起振':'The 32.768 kHz crystal is not running','保存失败':'Could not save','未知命令':'Unknown command','太长':'Too long'};
 const TE=['','Heaven','Lake','Fire','Thunder','Wind','Water','Mountain','Earth'],EE={金:'Metal',木:'Wood',水:'Water',火:'Fire',土:'Earth'};
-const KW=[[1,10,13,25,44,6,33,12],[43,58,49,17,28,47,31,45],[14,38,30,21,50,64,56,35],[34,54,55,51,32,40,62,16],[9,61,37,42,57,59,53,20],[5,60,63,3,48,29,39,8],[26,41,22,27,18,4,52,23],[11,19,36,24,46,7,15,2]]; // 通行本卦序
-const HE='The Creative|The Receptive|Difficulty at the Beginning|Youthful Folly|Waiting|Conflict|The Army|Holding Together|Small Taming|Treading|Peace|Standstill|Fellowship|Great Possession|Modesty|Enthusiasm|Following|Work on the Decayed|Approach|Contemplation|Biting Through|Grace|Splitting Apart|Return|Innocence|Great Taming|Nourishment|Great Excess|The Abysmal|The Clinging|Influence|Duration|Retreat|Great Power|Progress|Darkening of the Light|The Family|Opposition|Obstruction|Deliverance|Decrease|Increase|Breakthrough|Coming to Meet|Gathering|Pushing Upward|Oppression|The Well|Revolution|The Cauldron|The Arousing|Keeping Still|Gradual Development|The Marrying Maiden|Abundance|The Wanderer|The Gentle|The Joyous|Dispersion|Limitation|Inner Truth|Small Excess|After Completion|Before Completion'.split('|');
-const ANI=['Rat','Ox','Tiger','Rabbit','Dragon','Snake','Horse','Goat','Monkey','Rooster','Dog','Pig'];
-let lang='en',T=L.en;
-const BR='子丑寅卯辰巳午未申酉戌亥',MO='正二三四五六七八九十冬腊',DG='一二三四五六七八九十';
-const dayName=d=>d===20?'二十':d===30?'三十':['初','十','廿'][Math.floor((d-1)/10)]+DG[(d-1)%10];
-const mod=(v,n)=>v%n||n;
+let T=L.en;
 
-function solve(up,lo,mv){
-  const ben=TRI[lo]|TRI[up]<<3,hu=ben>>1&7|(ben>>2&7)<<3,bian=ben^1<<mv-1;
-  const low=mv<=3,ti=low?up:lo,yo=low?lo:up,y2=NUM[low?bian&7:bian>>3],a=ELE[ti],b=ELE[yo];
-  const k=(b+5-a)%5,rel=['体用比和','体生用','体克用','用克体','用生体'][k];
-  const g=k===3?((a+5-ELE[y2])%5===2?'下下签':'下签'):['上签','中签','中上签','','上上签'][k];
-  return{ben,hu,bian,ti,yo,y2,rel,g};
-}
-function parse(h){                               // k=上下动 &t=年支.月.日.时支 &r=三个随机数；自相矛盾的一律不认
+function parse(h){                               // k=上下动 &t=年支.月.日.时支 &r=三个随机数 &w=在线起卦；自相矛盾的一律不认
   const p=new URLSearchParams(h.replace(/^#/,'')),k=/^([1-8])([1-8])([1-6])$/.exec(p.get('k')||'');
   if(!k) return null;
   const [up,lo,mv]=k.slice(1).map(Number),list=(s,max)=>{const a=s.split('.');return a.length===max.length&&a.every((x,i)=>/^\d{1,3}$/.test(x)&&+x<=max[i][1]&&+x>=max[i][0])?a.map(Number):null;};
   const t=p.has('t')?list(p.get('t'),[[1,12],[1,12],[1,30],[1,12]]):undefined,r=p.has('r')?list(p.get('r'),[[0,239],[0,239],[0,239]]):undefined;
   if(t===null||r===null||(!t&&!r)) return null;
-  const d=t?t[0]+t[1]+t[2]:0,e=d+(t?t[3]:0),[x,y,z]=r||[0,0,0];
-  if(mod(d+x,8)!==up||mod(e+y,8)!==lo||mod(e+z,6)!==mv) return null;
-  return{up,lo,mv,t,r,...solve(up,lo,mv)};
+  if(castOf(t,r||[0,0,0]).join()!==[up,lo,mv].join()) return null;
+  return{up,lo,mv,t,r,web:p.has('w'),...solve(up,lo,mv)};
 }
-const kw=b=>KW[NUM[b>>3]-1][NUM[b&7]-1];
-const hexName=b=>lang==='zh'?HEX[NUM[b>>3]-1][NUM[b&7]-1]:`${kw(b)}. ${HE[kw(b)-1]}`;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
 function rows(dl,list){dl.replaceChildren(...list.map(([a,b])=>{const d=el('div');d.append(el('dt','',a),el('dd','',b));return d;}));}
 
@@ -166,8 +101,21 @@ function show(c){
   const RE={体用比和:'the same element',体生用:'you feed it',体克用:'you overcome it',用克体:'it overcomes you',用生体:'it feeds you'};
   rows($('how'),[[T.mv,zh?(c.mv===1||c.mv===6?pos+nine:nine+pos)+`，闪烁的一爻，由${yang?'阳变阴':'阴变阳'}`:`Line ${c.mv} from the bottom, the blinking one, ${yang?'yang to yin':'yin to yang'}`],
     [T.ty,zh?`体卦${part(c.ti)}，用卦${part(c.yo)}，${c.rel}`+(c.g==='下下签'?`；变后${part(c.y2)}，仍克体`:''):`You are ${part(c.ti)}, the matter is ${part(c.yo)}: ${RE[c.rel]}`+(c.g==='下下签'?`. It turns into ${part(c.y2)} and still overcomes you`:'')],
-    [T.how,T.cast(c.r,date)]]);
+    [T.zong,''],[T.how,T.cast(c.r,date)+(c.web?`\n${zh?'（':'('}${T.web}${zh?'）':')'}`:'')]]);
+  $('tip').hidden=c.g!=='下下签'; $('tip').textContent=c.web?T.tipWeb:T.tipStick; $('again').textContent=c.web?T.again:T.try;
+  turn(c); classic(c,zh?(c.mv===1||c.mv===6?pos+nine:nine+pos):`${T.yao} ${c.mv}`);
   document.title=(zh?c.g:T.gen[g])+' · '+T.name;
+}
+function turn(c){                                // 综卦：点一下，本卦的图形转半圈
+  const z=rev(c.ben),dd=$('how').children[2].lastChild,fig=$('three').firstChild,y=fig.firstChild,cap=fig.lastChild;
+  if(z===c.ben){ dd.textContent=T.zongSame(hexName(z)); return; }
+  const b=el('button','in',T.flip); b.type='button'; dd.replaceChildren(T.zongOf(hexName(z))+'  ',b);
+  b.onclick=()=>{ const on=y.classList.toggle('flip'),n=on?z:c.ben,k=on?T.zong:T.ben; b.textContent=on?T.unflip:T.flip; cap.firstChild.data=hexName(n); cap.lastChild.textContent=k; y.setAttribute('aria-label',k+T.colon+hexName(n)); };
+}
+function classic(c,name){                        // 经文单独一个文件，只取当前语言；取不到就不显示这一栏
+  const l=lang,box=$('yi'),put=()=>{ if(l!==lang) return; const a=self.YI[l][kw(c.ben)-1]; rows($('yitext'),[[T.gua,a[0]],[l==='zh'?`${T.yao}\n${name}`:name,a[c.mv]]]); box.hidden=false; };
+  if(self.YI&&YI[l]) return put();
+  box.hidden=true; const s=el('script'); s.src=`yi-${l}.js?v=1`; s.onload=put; document.head.append(s);
 }
 function route(){
   const h=location.hash.length>1,c=h&&parse(location.hash);
@@ -218,33 +166,10 @@ act('test',async()=>{ const s=JSON.parse(await ask('I')),b=Object.keys(T.parts).
 act('leds',async()=>{ await ask('D'); say(T.ledsOk); });
 act('boot',async()=>{ await ask('B',300).catch(()=>{}); say(T.bootOk); });
 if(location.protocol==='https:'&&!$('url').value) $('url').value=location.origin+location.pathname;
-const store=v=>{try{return v?localStorage.setItem('lang',v):localStorage.getItem('lang');}catch{return null;}};
-const saved=store();
 $('lang').addEventListener('click',()=>{const l=lang==='zh'?'en':'zh'; store(l); setLang(l); say(NOSER?T.noSer:''); if(port) status().catch(x=>say(x.message));});
 addEventListener('hashchange',route);
-setLang(L[saved]?saved:/^zh\b/i.test(navigator.language||'')?'zh':'en'); if(NOSER) say(T.noSer);
-
-/* ---- 背景：字符梅花，像终端里的雪花一样按字符格落下 ---- */
-{
-  const cv=$('fall'),cx=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)'),R=Math.random,CW=9,CH=15;
-  const BIG=[['  o  ','o * o',' o o '],['  0  ','0 1 0',' 0 0 ']],TINY=[['*'],['*'],['+'],['·'],['·']]; // 大的是五瓣梅
-  const INK=['#d9546a','#e4808f','#eba3ad'];
-  let W=0,H=0,list=[],timer=0,n=0;
-  const pick=a=>a[R()*a.length|0];
-  const born=(o,top)=>{ const k=R(),g=pick(k<.34?BIG:TINY); // 每 every 拍落一格；横向随机左右飘
-    return Object.assign(o,{g,ink:k<.34?INK[R()*2|0]:pick(INK),c:R()*(W/CW)|0,r:top?-3:R()*(H/CH)|0,every:2+(R()*4|0),at:R()*6|0,p:R()*7,w:.05+R()*.06,s:1+R()*2}); };
-  const draw=()=>{ const m=document.querySelector('main').getBoundingClientRect(); cx.clearRect(0,0,W,H); cx.font='600 15px ui-monospace,Menlo,Consolas,"Roboto Mono",monospace'; cx.textAlign='center'; cx.textBaseline='middle';
-    for(const o of list){ const c=o.c+Math.round(Math.sin(n*o.w+o.p)*o.s); cx.fillStyle=o.ink; const px=c*CW,py=o.r*CH;
-      cx.globalAlpha=px+o.g[0].length*CW>m.left&&px<m.right&&py<m.bottom?.3:1; // 文字后面的淡一些
-      o.g.forEach((l,y)=>[...l].forEach((ch,x)=>{ if(ch===' ') return; if(o.g.length>1&&y===1&&x===l.length>>1) cx.fillStyle='#d99a1c'; cx.fillText(ch,(c+x+.5)*CW,(o.r+y+.5)*CH); cx.fillStyle=o.ink; })); } };
-  const tick=()=>{ n++; for(const o of list) if((n+o.at)%o.every===0&&++o.r*CH>H) born(o,true); draw(); };
-  const size=()=>{ const k=Math.min(devicePixelRatio||1,3),w=innerWidth,h=innerHeight; if(w===W&&h===H) return;
-    const ow=W||w,oh=H||h; W=w; H=h; cv.width=Math.round(w*k); cv.height=Math.round(h*k); cx.setTransform(k,0,0,k,0,0);
-    for(const o of list){ o.c=Math.round(o.c*w/ow); o.r=Math.round(o.r*h/oh); }
-    const m=Math.max(14,Math.min(60,Math.round(w*h/17000))); while(list.length<m) list.push(born({},false)); list.length=m; draw(); };
-  const run=()=>{ clearInterval(timer); if(!still.matches&&!document.hidden) timer=setInterval(tick,110); };
-  addEventListener('resize',size); document.addEventListener('visibilitychange',run); still.addEventListener('change',run); size(); run();
-}
+setLang(firstLang()); if(NOSER) say(T.noSer);
+plum();
 </script>
 </body>
 </html>

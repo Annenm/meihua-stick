@@ -42,7 +42,7 @@ Every cast writes a new link. The whole result is after the `#`, so it is never 
 - `core/`: lunar calendar, casting, random numbers, shake detection, animation, NFC data. No hardware code
 - `app/`: drivers and main program. Values to tune are in `app/src/params.h`
 - `iap/`: USB update bootloader, 0x0000–0x0FFF
-- `docs/`: the web page, published with GitHub Pages
+- `docs/`: the web pages, published with GitHub Pages. `index.html` shows a result and sets the clock, `cast.html` casts online without a stick (shake the phone or press the button), `yi-zh.js` and `yi-en.js` hold the I Ching text (English: James Legge, 1882, public domain)
 - `tests/`: `sh run.sh` runs every PC test (gcc, node, Python with ephem and lunardate)
 - `build.ps1`: builds both programs into `meihua_full.hex` (needs MounRiver Studio)
 
