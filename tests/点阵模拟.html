@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>梅花签点阵模拟</title>
+<style>
+:root{--bg:#e9e4da;--ink:#241512;--dim:#6d5a53;--line:#cbbfb0;--red:#a5161b;--on:#fff}
+:root[data-room=night]{--bg:#17100f;--ink:#f3e6dc;--dim:#b29d93;--line:#46332f;--red:#d2383a;--on:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif;transition:background .3s}
+main{max-width:1080px;margin:auto;padding:24px 20px 48px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px 56px;align-items:start}
+canvas{display:block;margin:auto;max-width:100%}
+h1{font-size:32px;line-height:1.1;margin:8px 0 4px}
+h2{font-size:17px;margin:26px 0 8px}
+p{margin:4px 0}.dim{color:var(--dim);font-size:14px}
+button,select{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+select option{color:#222;background:#fff}
+button:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.go{background:var(--red);border-color:var(--red);color:var(--on);font-weight:700;padding:0 26px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row label{display:flex;gap:8px;align-items:center}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#names{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 16px;margin:18px 0 4px}
+#names b{display:block;font-size:24px;line-height:1.25}
+#names span{color:var(--dim);font-size:14px}
+#phone{margin-top:14px;max-width:300px;border:2px solid var(--ink);border-radius:20px;padding:16px 20px}#phone span{color:var(--dim);font-size:14px}#phone b{display:block;font-size:34px;line-height:1.3;color:var(--red)}
+@media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}#names{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<canvas id="cv" aria-label="竹签点阵画面"></canvas>
+<section>
+<h1>梅花签点阵模拟</h1>
+<p class="dim">8 列 × 16 行，琥珀色 0402 LED，签体 28 × 100 mm</p>
+<div id="names"></div>
+<p id="calc" class="dim"></p>
+<div class="row" style="margin-top:18px"><button class="go" id="shake">摇一摇</button><button id="time">按键：按时间起卦</button><button id="pause">暂停</button></div>
+<div class="row" style="margin-top:10px"><button id="nfc">手机碰一下（NFC）</button><button id="side">看背面</button></div>
+<div id="phone" hidden><span>手机上弹出的网页（示意）</span><b id="pv"></b><p id="pt"></p></div>
+<h2>停在某个画面</h2>
+<div class="row" id="stages"></div>
+<h2>对比设置</h2>
+<div class="row">
+<label>LED 间距 <select id="pitch"><option value="2">2.0 mm</option><option value="2.5" selected>2.5 mm</option><option value="3">3.0 mm</option></select></label>
+<label>爻的排法 <select id="lay"><option value="0">各隔一行</option><option value="1" selected>上下卦多隔一行</option></select></label>
+<label>阴爻缺口 <select id="gap"><option value="2">2 颗</option><option value="4">4 颗</option></select></label>
+<label>进度灯 <select id="lamp"><option value="1">底行三段，配丝印</option><option value="0">去掉</option></select></label>
+<label>看签等 <select id="grade"><option value="">按卦象</option><option>上上签</option><option>上签</option><option>中上签</option><option>中签</option><option>下签</option><option>下下签</option></select></label>
+<label>环境 <select id="room"><option value="day">白天</option><option value="night">夜里</option></select></label>
+<label>大小 <select id="size"><option value="big">放大</option><option value="real">接近实物</option></select></label>
+</div>
+<p id="mm" class="dim" style="margin-top:12px"></p>
+<p class="dim">亮度和光晕是示意，实物效果要看打样。“接近实物”按 96 dpi 换算，和屏幕缩放有关。板上元件位置还没布局，只作示意。</p>
+</section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const TN=['','乾','兑','离','震','巽','坎','艮','坤'], EL=['','金','金','火','木','木','水','土','土'];
+const B=[0,[1,1,1],[1,1,0],[1,0,1],[1,0,0],[0,1,1],[0,1,0],[0,0,1],[0,0,0]]; // 自下而上
+const HEX=`乾为天 天泽履 天火同人 天雷无妄 天风姤 天水讼 天山遁 天地否
+泽天夬 兑为泽 泽火革 泽雷随 泽风大过 泽水困 泽山咸 泽地萃
+火天大有 火泽睽 离为火 火雷噬嗑 火风鼎 火水未济 火山旅 火地晋
+雷天大壮 雷泽归妹 雷火丰 震为雷 雷风恒 雷水解 雷山小过 雷地豫
+风天小畜 风泽中孚 风火家人 风雷益 巽为风 风水涣 风山渐 风地观
+水天需 水泽节 水火既济 水雷屯 水风井 坎为水 水山蹇 水地比
+山天大畜 山泽损 山火贲 山雷颐 山风蛊 山水蒙 艮为山 山地剥
+地天泰 地泽临 地火明夷 地雷复 地风升 地水师 地山谦 坤为地`.split('\n').map(l=>l.trim().split(' '));
+const num=b=>B.findIndex(x=>x&&x.join()===b.join());
+const name=l=>HEX[num(l.slice(3))-1][num(l.slice(0,3))-1];
+const md=(a,n)=>a%n||n;
+const SH={金:'水',水:'木',木:'火',火:'土',土:'金'}, KE={金:'木',木:'土',土:'水',水:'火',火:'金'};
+function cast(d,r){ // d={y,m,d,h}; r=[r1,r2,r3]
+  const up=md(d.y+d.m+d.d+r[0],8), lo=md(d.y+d.m+d.d+d.h+r[1],8), mv=md(d.y+d.m+d.d+d.h+r[2],6);
+  const ben=[...B[lo],...B[up]], hu=[...ben.slice(1,4),...ben.slice(2,5)], bian=ben.map((v,i)=>i===mv-1?1-v:v);
+  const ti=EL[mv<=3?up:lo], yo=EL[mv<=3?lo:up];
+  const [v,why]= ti===yo?['上签','比和']: SH[yo]===ti?['上上签','用生体']: KE[ti]===yo?['中上签','体克用']: SH[ti]===yo?['中签','体生用']:['下签','用克体'];
+  const y2=EL[num(mv<=3?bian.slice(0,3):bian.slice(3))], worst=v==='下签'&&KE[y2]===ti; // 变卦后用仍克体
+  return {up,lo,mv,ben,hu,bian,ti,yo,v:worst?'下下签':v,why:worst?'用克体，变后仍克':why,d,r};
+}
+const conv=q=>{ const o={}; for(const x of new Intl.DateTimeFormat('en-US-u-ca-chinese',{year:'numeric',month:'numeric',day:'numeric'}).formatToParts(q)) o[x.type]=x.value; return {Y:+o.relatedYear,m:parseInt(o.month),d:+o.day}; };
+// 2027-02-06 的朔在北京时间 23:56，浏览器自带农历会晚一天，这里把 2027 年正月改正；固件要用农历表
+const BAD=conv(new Date(2027,1,6)).d!==1;
+function lunarDay(q){ const n=(q.getMonth()*100+100)+q.getDate(), o=conv(q); if(BAD&&q.getFullYear()===2027&&n>=206&&n<=307) return {Y:2027,m:1,d:n===206?1:o.d+1}; return o; }
+function lunar(n=new Date()){
+  const q=new Date(n); if(n.getHours()===23) q.setDate(q.getDate()+1);
+  const o=lunarDay(q);
+  return {y:((o.Y-4)%12)+1,m:o.m,d:o.d,h:(Math.floor((n.getHours()+1)/2)%12)+1};
+}
+// 横竖笔画都两颗灯粗，竖笔用正中两颗，左右对称；“签”字印在点阵下方，连起来读
+const V='...##...', H='...#####', F='########', O='##.##.##', E='........';
+const D='...####.', S7=[V,V,H,H,V,F,F], X7=[F,F,V,D,D,V,V]; // 小“上”、小“下”
+const PG={上上签:[...S7,E,E,...S7],中上签:[V,F,O,O,F,V,V,E,E,...S7],
+上签:[V,V,V,H,H,V,V,V,V,V,F,F],中签:[V,V,F,F,O,O,O,F,F,V,V,V],下签:[F,F,V,V,D,D,V,V,V,V,V,V],下下签:[...X7,E,E,...X7]};
+const pad=g=>{const t=Math.floor((16-g.length)/2); return Array.from({length:16},(_,y)=>g[y-t]||E);};
+const ST=[['摇动',1500],['成卦',2400],['本卦',2200],['互卦',2000],['变卦',2200],['签等',3000]];
+const T0=ST.map((s,i)=>ST.slice(0,i).reduce((a,x)=>a+x[1],0)), END=T0[5]+ST[5][1], FADE=700;
+let res, clock=0, run=true, hold=-1, last=0, noise=[];
+const rowOf=(i,ex)=>($('lamp').value==='1'?0:1)+(ex?(i<3?12-2*i:11-2*i):11-2*i); // 第 i 爻（0=初爻）所在行
+function frame(t){
+  const f=Array.from({length:16},()=>Array(8).fill(0)), ex=+$('lay').value, g=+$('gap').value/2;
+  let s=5; while(s&&t<T0[s]) s--; const u=t-T0[s];
+  const yao=(i,v,k=1,open=1)=>{const y=rowOf(i,ex); for(let x=0;x<8;x++){const c=Math.abs(x-3.5); if((v||c>g)&&c<4*open+.01) f[y][x]=Math.max(f[y][x],k);}};
+  const mark=n=>{ if($('lamp').value==='1') for(const x of [[0,1],[3,4],[6,7]][n]) f[15][x]=.55; };
+  const blink=.25+.75*(.5+.5*Math.cos(t/1000*Math.PI*2*1.4));
+  if(s===0){ const k=Math.floor(u/70); if(noise.k!==k){noise=Array.from({length:16},(_,y)=>Array.from({length:8},()=>Math.random()<.16+.012*y?.3+.7*Math.random():0));noise.k=k;} return noise; }
+  if(s===1){ for(let i=0;i<6;i++){const a=(u-i*380)/300; if(a>0) yao(i,res.ben[i],1,Math.min(1,a));} mark(0); }
+  if(s===2){ for(let i=0;i<6;i++) yao(i,res.ben[i],i===res.mv-1?blink:1); mark(0); }
+  const mix=(a,b,m)=>{const k=Math.min(1,u/450); for(let i=0;i<6;i++){ if(k<1) yao(i,a[i],1-k); yao(i,b[i],k); } mark(m);};
+  if(s===3) mix(res.ben,res.hu,1);
+  if(s===4) mix(res.hu,res.bian,2);
+  if(s===5){ const k=Math.min(1,u/400); pad(PG[res.v]).forEach((l,y)=>[...l].forEach((c,x)=>{if(c==='#') f[y][x]=k;}));
+    if(t>END) for(const r of f) r.forEach((v,x)=>r[x]=v*Math.max(0,1-(t-END)/FADE)); }
+  return f;
+}
+let back=false;
+function drawBack(silk,night){
+  cx.strokeStyle=night?'#a87b3c':'#f0c268'; cx.lineWidth=.3; cx.beginPath();
+  for(let i=0;i<8;i++){ const a=2+i*.5, x=a, y=a, X=28-a, Y=27-a; i?cx.lineTo(x,y):cx.moveTo(x,y); cx.lineTo(X,y); cx.lineTo(X,Y); cx.lineTo(x+.5,Y); cx.lineTo(x+.5,y+.5); } cx.stroke();
+  cx.fillStyle=silk; cx.font='3.4px KaiTi,STKaiti,serif'; cx.fillText('手机',14,11.6); cx.fillText('碰这里',14,16);
+  cx.fillStyle=night?'#77797d':'#c4c7cc'; cx.beginPath(); cx.roundRect(4,58,20,30,1); cx.fill(); cx.fillStyle='#333'; cx.font='2.2px "Microsoft YaHei",sans-serif'; cx.fillText('锂电池 200mAh',14,73);
+}
+const cv=$('cv'), cx=cv.getContext('2d');
+function draw(f){
+  const real=$('size').value==='real', k=real?96/25.4:Math.min(8,(innerHeight-60)/102), W=36,H=104, dp=devicePixelRatio||1, p=+$('pitch').value, night=$('room').value==='night';
+  const w=Math.round(W*k*dp),h=Math.round(H*k*dp); if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;cv.style.width=W*k+'px';}
+  cx.setTransform(k*dp,0,0,k*dp,4*k*dp,2*k*dp); cx.clearRect(-4,-2,W,H);
+  cx.fillStyle=night?'#0008':'#0003'; cx.beginPath(); cx.roundRect(.7,.9,28,100,3); cx.fill();
+  cx.fillStyle=night?'#5d0f12':'#a8181d'; cx.beginPath(); cx.roundRect(0,0,28,100,3); cx.fill();
+  cx.strokeStyle=night?'#8f6a35':'#e3b65c'; cx.lineWidth=.25; cx.beginPath(); cx.roundRect(1.2,1.2,25.6,97.6,2.2); cx.stroke();
+  const silk=night?'#a99a92':'#fbf3ea'; cx.fillStyle=silk; cx.textAlign='center'; cx.textBaseline='middle';
+  if(!back) cx.font='5.4px KaiTi,STKaiti,serif'; if(!back) [...'梅花签'].forEach((c,i)=>cx.fillText(c,14,8.2+i*6));
+  if(back) return drawBack(silk,night);
+  const x0=14-3.5*p, y0=28.8+(3-p)*3, mw=7*p+3, mh=15*p+3;
+  cx.strokeStyle=silk; cx.lineWidth=.18; cx.strokeRect(x0-1.5,y0-1.5,mw,mh);
+  for(let y=0;y<16;y++)for(let x=0;x<8;x++){ const X=x0+x*p,Y=y0+y*p; cx.fillStyle=night?'#6f6458':'#f1e3c4'; cx.fillRect(X-.5,Y-.25,1,.5); }
+  if($('lamp').value==='1'){ cx.fillStyle=silk; cx.font='2.6px KaiTi,STKaiti,serif'; ['本','互','变'].forEach((c,i)=>cx.fillText(c,x0+(.5+3*i)*p,y0+15*p+3.4)); }
+  cx.fillStyle=silk; cx.font='6.4px KaiTi,STKaiti,serif'; cx.fillText('签',14,y0+15*p+8);
+  // 下部示意：芯片、按键、USB-C
+  const low=84; cx.fillStyle='#1c1a1b'; cx.fillRect(4,low,4,4); cx.fillRect(12,low,4,4); cx.fillRect(21,low+1,2,2);
+  cx.fillStyle=night?'#777':'#c9c9c9'; cx.fillRect(20.5,low+6,4,3); cx.fillStyle='#222'; cx.fillRect(21.7,low+6.8,1.6,1.4);
+  cx.fillStyle=night?'#7d7d80':'#d3d3d6'; cx.beginPath(); cx.roundRect(9.5,93,9,8,1); cx.fill();
+  cx.globalCompositeOperation='lighter';
+  for(let y=0;y<16;y++)for(let x=0;x<8;x++){ const v=f[y][x]; if(v<.02) continue; const X=x0+x*p,Y=y0+y*p,R=night?3.2:1.9;
+    const g=cx.createRadialGradient(X,Y,0,X,Y,R), a=v*(night?.6:.55); g.addColorStop(0,`rgba(255,150,20,${a})`); g.addColorStop(.35,`rgba(255,110,0,${a*.4})`); g.addColorStop(1,'rgba(255,90,0,0)');
+    cx.fillStyle=g; cx.fillRect(X-R,Y-R,2*R,2*R); }
+  cx.globalCompositeOperation='source-over';
+  for(let y=0;y<16;y++)for(let x=0;x<8;x++){ const v=f[y][x]; if(v<.02) continue; const X=x0+x*p,Y=y0+y*p; cx.fillStyle=`rgba(255,196,84,${v})`; cx.beginPath(); cx.roundRect(X-.62,Y-.4,1.24,.8,.25); cx.fill(); cx.fillStyle=`rgba(255,240,190,${v})`; cx.fillRect(X-.3,Y-.17,.6,.34); }
+  $('mm').textContent=`当前间距下点阵占 ${(7*p+1).toFixed(1)} × ${(15*p+.5).toFixed(1)} mm，左右各剩约 ${((28-7*p-1)/2).toFixed(1)} mm。`;
+}
+function show(){
+  const c=[['本卦',name(res.ben)],['互卦',name(res.hu)],['变卦',name(res.bian)],[`体${res.ti}用${res.yo}，${res.why}`,res.v]];
+  $('names').innerHTML=c.map(a=>`<div><span>${a[0]}</span><b>${a[1]}</b></div>`).join('');
+  const d=res.d; $('calc').textContent=`年支 ${d.y}，农历 ${d.m} 月 ${d.d} 日，时支 ${d.h}；随机数 ${res.r.join('、')}。上卦 ${TN[res.up]}，下卦 ${TN[res.lo]}，第 ${res.mv} 爻动。`;
+}
+function word(){ if($('grade').value) res.v=$('grade').value; }
+function start(rnd,from){ const r=()=>crypto.getRandomValues(new Uint32Array(1))[0]%240; res=cast(lunar(),rnd?[r(),r(),r()]:[0,0,0]); $('grade').value=''; $('phone').hidden=true; show(); clock=from; hold=-1; run=true; ui(); }
+function ui(){ $('pause').textContent=run?'暂停':'继续'; [...$('stages').children].forEach((b,i)=>b.setAttribute('aria-pressed',hold===i)); }
+$('stages').innerHTML=ST.map((s,i)=>`<button id="st${i}">${s[0]}</button>`).join('');
+ST.forEach((s,i)=>$('st'+i).onclick=()=>{ hold=hold===i?-1:i; clock=T0[i]; run=true; ui(); });
+$('shake').onclick=()=>start(true,0); $('time').onclick=()=>start(false,T0[1]); $('pause').onclick=()=>{run=!run;ui();};
+$('grade').onchange=()=>{ res=cast(res.d,res.r); word(); show(); back=false; hold=-1; $('st5').click(); };
+$('side').onclick=()=>{ back=!back; $('side').textContent=back?'看正面':'看背面'; };
+$('nfc').onclick=()=>{ $('phone').hidden=false; $('pv').textContent=res.v; $('pt').textContent=`${name(res.ben)}，第 ${res.mv} 爻动，变 ${name(res.bian)}。体${res.ti}用${res.yo}，${res.why}。`; back=false; $('side').textContent='看背面'; hold=-1; clock=T0[5]; run=true; ui(); };
+$('room').onchange=()=>document.documentElement.dataset.room=$('room').value;
+function tick(n){ const dt=Math.min(100,n-last); last=n; if(run){ clock+=dt; if(hold>=0&&clock>=T0[hold]+ST[hold][1]) clock=hold===1?T0[1]:hold===0?0:T0[hold]+500; }
+  draw(frame(clock)); requestAnimationFrame(tick); }
+const t=cast({y:8,m:1,d:1,h:5},[3,13,5]); // 参赛文案里的例子
+console.assert(name(t.ben)==='风雷益'&&t.mv===2&&name(t.hu)==='山地剥'&&name(t.bian)==='风泽中孚','算法自检失败');
+const q=new URLSearchParams(location.search); for(const i of ['pitch','lay','gap','room','size','lamp']) if(q.has(i)) $(i).value=q.get(i); $('room').onchange();
+start(true,0); if(q.has('demo')){res=t;show();} if(q.has('g')){res.v=q.get('g');show();} if(q.has('st')) $('st'+q.get('st')).click(); if(q.has('back')) $('side').click(); if(q.has('nfc')) $('nfc').click();
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

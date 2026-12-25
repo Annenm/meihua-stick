@@ -1,0 +1,12 @@
+#!/bin/sh
+# 电脑端测试：sh run.sh（需要 gcc、node、python + ephem/lunardate）
+cd "$(dirname "$0")" || exit 1
+GCC=${GCC:-gcc}; PY=${PY:-python}; T=${T:-./build}; mkdir -p "$T"
+"$GCC" -O1 -Wall -Wextra -Wno-unused-parameter -finput-charset=UTF-8 -o "$T/test_core.exe" test_core.c ../core/*.c -lm || exit 1
+"$PY" -W ignore -X utf8 gen_lunar.py "$T/days.txt" && "$T/test_core.exe" lunar "$T/days.txt" && "$T/test_core.exe" unit &&
+"$T/test_core.exe" dump > "$T/dump.txt" && node compare.js < "$T/dump.txt" && node web.js < "$T/dump.txt"
+[ $? = 0 ] || exit 1
+"$GCC" -O1 -Wall -Wno-unused-parameter -finput-charset=UTF-8 -Imock -I../app/src -Dmain=app_main -c -o "$T/app_main.o" ../app/src/main.c &&
+"$GCC" -O1 -Wall -Wno-misleading-indentation -finput-charset=UTF-8 -Imock -I../app/src -o "$T/test_app.exe" test_app.c "$T/app_main.o" ../app/src/led.c ../app/src/acc.c ../app/src/nfc.c ../app/src/store.c ../core/*.c -lm || exit 1
+"$GCC" -O1 -w -finput-charset=UTF-8 -Imock -I../app/src -o "$T/test_usb.exe" test_usb.c && "$T/test_usb.exe" || exit 1
+rm -f "$T/state.bin"; r=0; for i in 1 2 3 4 5 6 7 8 9 10; do "$T/test_app.exe" $i "$T/state.bin" || r=1; done; exit $r

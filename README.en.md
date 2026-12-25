@@ -1,0 +1,44 @@
+# MEIHUA STICK firmware (CH592F)
+
+[中文](README.md)
+
+A fortune stick made of a single red PCB. Shake it and it casts a hexagram with Meihua Yishu (Plum Blossom Numerology): the 8×16 LED matrix shows the hexagram, its inner and changed forms, and then the fortune grade. Tap it with a phone to open the result page.
+
+Status, 2026-12-25: it builds and passes the tests on a PC. **It has not run on a real board yet.**
+
+## First flash (before soldering the battery)
+
+1. Without a battery, hold the button and plug in USB. The chip starts its built-in bootloader.
+2. In WCHISPStudio choose CH592 and load `meihua_full.hex`.
+3. Open the web page in Chrome or Edge on a computer and press Connect. Run the self-test and the LED test under "Check and update".
+4. Solder the battery, then set the clock. The clock must be set again whenever power is lost.
+
+To update later, hold the button and plug in USB. Release the button when an up arrow appears, then load `app/build/meihua_app.bin` with WCHMcuIAP while it blinks.
+
+## Use
+
+| Action | Result |
+| --- | --- |
+| Pick up | A dim plum blossom. Sleeps after 8 s without a shake |
+| Shake | Casts from random numbers and the lunar date and hour, about 13 s |
+| Short press | Casts from time only. While something is shown, turns it off |
+| Hold for 1 s | Replays the last cast |
+| Tap with a phone | Opens the result page and replays the last cast |
+| Plug in USB | Shows the battery for 10 s. Shakes are ignored while plugged in |
+
+## NFC link
+
+Every cast writes a new link. The whole result is after the `#`, so it is never sent to the web server, for example `#k=542&t=8.1.1.5&r=3.13.5`. The page is Chinese on Chinese phones and English everywhere else.
+
+## Folders
+
+- `core/`: lunar calendar, casting, random numbers, shake detection, animation, NFC data. No hardware code
+- `app/`: drivers and main program. Values to tune are in `app/src/params.h`
+- `iap/`: USB update bootloader, 0x0000–0x0FFF
+- `docs/`: the web page, published with GitHub Pages
+- `tests/`: `sh run.sh` runs every PC test (gcc, node, Python with ephem and lunardate)
+- `build.ps1`: builds both programs into `meihua_full.hex` (needs MounRiver Studio)
+
+Never enable the internal DC-DC converter: VSW is wired straight to VDCID on this board. The USB ID 1209:0001 is a test ID, for prototypes only.
+
+`sdk/` and `iap/` contain WCH's CH592 peripheral library and USB IAP example. They are copyright WCH and, as their file headers state, for use with WCH microcontrollers.
