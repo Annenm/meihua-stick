@@ -110,7 +110,12 @@ static void unit(void)
       CHECK(!miss && !multi && !fals && !slow, "摇动识别"); }
     /* 画面不越界、不全黑 */
     { fb_t f; int lit; for (i = 0; i <= 100; i += 5) { anim_battery(300, i, 1, f); lit = 0; for (j = 0; j < 128; j++) lit += f[j / 8][j % 8] > 0; CHECK(lit >= 34, "电量图 %d", i); }
-      anim_wait(1200, f); CHECK(f[6][0] > 60, "等待图"); anim_noise(500, 1, f); lit = 0; for (j = 0; j < 128; j++) lit += f[j / 8][j % 8] > 0; CHECK(lit > 12 && lit < 64, "噪点 %d", lit); }
+      anim_wait(1200, f); CHECK(f[3][0] > 60, "等待图");
+      /* 倒着看 anim_flip 必须正好是“上上”；彩蛋每一帧都有内容、首尾不突兀 */
+      { fb_t g; cast_t s; int x, y, same = 1; memset(&s, 0, sizeof s); s.grade = GRADE_SHANGSHANG; anim_cast(&s, ANIM_GRADE + 1000, g); anim_flip(ANIM_FLIP_MS - 600, f);
+        for (y = 0; y < 16; y++) for (x = 0; x < 8; x++) same &= f[15 - y][7 - x] == g[y][x]; CHECK(same, "倒过来不是上上");
+        for (i = 0; i < 8000; i += 20) { int n1 = 0, n2 = 0, n3 = 0; anim_wait(i, f); for (j = 0; j < 128; j++) n1 += f[j / 8][j % 8] > 0; anim_face(i % ANIM_FACE_MS, f); for (j = 0; j < 128; j++) n2 += f[j / 8][j % 8] > 0; anim_newyear(8, i % 2300 + 40, f); for (j = 0; j < 128; j++) n3 += f[j / 8][j % 8] > 0;
+          CHECK(n1 >= 20 && n1 < 50 && n2 == 8 && n3 > 0, "彩蛋画面 %d: %d %d %d", i, n1, n2, n3); } } anim_noise(500, 1, f); lit = 0; for (j = 0; j < 128; j++) lit += f[j / 8][j % 8] > 0; CHECK(lit > 12 && lit < 64, "噪点 %d", lit); }
 }
 
 int main(int c, char **v)

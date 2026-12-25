@@ -25,6 +25,7 @@ void SYS_DisableAllIrq(uint32_t *); void SYS_RecoverIrq(uint32_t);
 uint32_t EEPROM_ERASE(uint32_t a, uint32_t n); uint32_t EEPROM_WRITE(uint32_t a, void *p, uint32_t n); uint32_t EEPROM_READ(uint32_t a, void *p, uint32_t n);
 void GET_UNIQUE_ID(uint8_t *);
 uint32_t RTC_GetCycle32k(void);
+#define RTC_MAX_COUNT 0xA8C00000u
 void RTC_InitTime(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);
 void RTC_GetTime(uint16_t *, uint16_t *, uint16_t *, uint16_t *, uint16_t *, uint16_t *);
 #endif

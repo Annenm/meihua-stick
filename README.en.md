@@ -26,6 +26,13 @@ To update later, hold the button and plug in USB. Release the button when an up 
 | Tap with a phone | Opens the result page and replays the last cast |
 | Plug in USB | Shows the battery for 10 s. Shakes are ignored while plugged in |
 
+Easter eggs (extra pictures only, the result never changes):
+
+- Draw 下下 (lowest) and turn the stick upside down in your hand: it reads 上上 (supreme). Not while USB is plugged in.
+- Shake three times within a minute and a face with closed eyes shakes its head first, after the I Ching: "ask again and again, and there is no answer".
+- The first cast on Chinese New Year's Day starts with fireworks. The clock must be set.
+- Petals fall while the stick waits for a shake.
+
 ## NFC link
 
 Every cast writes a new link. The whole result is after the `#`, so it is never sent to the web server, for example `#k=542&t=8.1.1.5&r=3.13.5`. The page is Chinese on Chinese phones and English everywhere else.

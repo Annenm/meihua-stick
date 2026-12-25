@@ -3,6 +3,7 @@
  *
  *   拿起            → 微亮梅花，等摇动；8 s 没摇就睡
  *   摇              → 随机数 + 当前时间起卦：成卦 → 本 → 互 → 变 → 签等
+ *   （彩蛋：一分钟内摇第 3 次先摇头；正月初一第一签先放烟花；“下下签”倒过来变“上上”）
  *   短按            → 只用时间起卦（没校过时间则闪钟面）；显示中短按 = 熄灭
  *   长按 1 s        → 重放上一卦
  *   手机碰一下      → 手机弹出结果网页，签上重放上一卦
@@ -22,10 +23,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { M_OFF, M_WAIT, M_SHAKE, M_CAST, M_LINGER, M_NOTIME, M_BATT, M_LOWBAT, M_TEST };
+enum { M_OFF, M_WAIT, M_SHAKE, M_CAST, M_LINGER, M_NOTIME, M_BATT, M_LOWBAT, M_TEST, M_INTRO, M_FLIP };
+enum { INTRO_FACE, INTRO_NEWYEAR };
 static const shake_cfg_t SHAKE_CFG = {SHAKE_THS_MG, SHAKE_PEAKS, SHAKE_WINDOW_MS, SHAKE_END_MS, SHAKE_MIN_MS, SHAKE_MAX_MS};
 static uint8_t  mode, vbus, sampling, wake_ths = WAKE_THS_MIN, idle_wakes;
 static uint32_t t0, frame_t, seed;
+static uint8_t  intro, flip_ready;          /* 起卦前的彩蛋；正在等人把签倒过来 */
+static int32_t  g0[2];                      /* “下下”刚出来时，板面内两个方向的重力 */
 static uint16_t bat;
 static shake_t  shake;
 
@@ -68,24 +72,46 @@ static void enter(uint8_t m, uint32_t skip)
     mode = m;
     t0 = millis() - skip;
     frame_t = millis() - 100;
-    if (want && !sampling) { acc_sample_mode(); shake_reset(&shake); }
+    if (want) { if (!sampling) acc_sample_mode(); if (m != M_SHAKE) shake_reset(&shake); }
     sampling = want;
+    flip_ready = 0;
     if (lit) led_on(); else led_off();
+}
+
+/* 用 32.768 kHz 计数器算间隔，睡着时也在走 */
+static int too_often(void)
+{
+    static uint32_t hist[AGAIN_N - 1];
+    static uint8_t n;
+    uint32_t now = RTC_GetCycle32k(), d;
+    int i, hit = 0;
+    if (n == AGAIN_N - 1) {
+        d = now >= hist[0] ? now - hist[0] : now + RTC_MAX_COUNT - hist[0];
+        hit = d < AGAIN_S * 32768u;
+    }
+    if (hit) { n = 0; return 1; }           /* 摇过头后重新数 */
+    if (n < AGAIN_N - 1) hist[n++] = now;
+    else { for (i = 1; i < n; i++) hist[i - 1] = hist[i]; hist[n - 1] = now; }
+    return 0;
 }
 
 static void do_cast(int random)
 {
     lunar_t l;
     uint8_t r[3];
-    int ok = time_now(&l);
+    int ok = time_now(&l), first, again;
 
     if (!random && !ok) { enter(M_NOTIME, 0); return; }
+    first = ok && l.month == 1 && l.day == 1 && !l.leap &&
+            !(has_last && last_cast.has_time && last_cast.t.year == l.year && last_cast.t.month == 1 && last_cast.t.day == 1);
+    again = random && too_often();
     if (random) rng_draw(r);
     meihua_cast(ok ? &l : NULL, random ? r : NULL, &last_cast);
     has_last = 1;
     idle_wakes = 0;
     wake_ths = WAKE_THS_MIN;
-    enter(M_CAST, 0);
+    intro = first ? INTRO_NEWYEAR : INTRO_FACE;
+    enter(first || again ? M_INTRO : M_CAST, 0);
     store_cast();
     nfc_set(cfg.url, &last_cast);
 }
@@ -93,6 +119,20 @@ static void do_cast(int random)
 static void replay(void)
 {
     if (has_last) enter(M_CAST, ANIM_BEN);
+}
+
+static void cast_done(void)
+{
+    bat = bat_mv();
+    enter(vbus ? M_OFF : bat < BAT_LOW_MV ? M_LOWBAT : M_LINGER, 0);
+}
+
+/* “下下”停留期间打开加速度计，记下当时的朝向 */
+static uint32_t hold_xiaxia(uint32_t t)
+{
+    if (last_cast.grade != GRADE_XIAXIA || vbus || t < ANIM_GRADE + 400) return t;
+    if (!sampling) { acc_sample_mode(); sampling = 1; g0[0] = g0[1] = 0; flip_ready = 1; }
+    return t < ANIM_GRADE + 400 + XIAXIA_HOLD_MS ? ANIM_GRADE + 400 : t - XIAXIA_HOLD_MS;
 }
 
 static void render(void)
@@ -107,12 +147,14 @@ static void render(void)
     case M_WAIT:   anim_wait(t, fb); if (t >= WAIT_MS) { idle_wakes++; enter(M_OFF, 0); return; } break;
     case M_SHAKE:  anim_noise(t, seed, fb); break;
     case M_CAST:
+        t = hold_xiaxia(t);
         anim_cast(&last_cast, t, fb);
-        if (t >= ANIM_END) {
-            bat = bat_mv();
-            enter(vbus ? M_OFF : bat < BAT_LOW_MV ? M_LOWBAT : M_LINGER, 0);
-            return;
-        }
+        if (t >= ANIM_END) { cast_done(); return; }
+        break;
+    case M_FLIP:   anim_flip(t, fb); if (t >= ANIM_FLIP_MS) { cast_done(); return; } break;
+    case M_INTRO:
+        if (intro == INTRO_NEWYEAR) anim_newyear(last_cast.t.branch, t, fb); else anim_face(t, fb);
+        if (t >= (intro == INTRO_NEWYEAR ? ANIM_NEWYEAR_MS : ANIM_FACE_MS)) { enter(M_CAST, 0); return; }
         break;
     case M_LINGER: if (t >= LINGER_MS) enter(M_OFF, 0); return;
     case M_NOTIME: anim_notime(t, fb); if (t >= ANIM_NOTIME_MS) { enter(M_OFF, 0); return; } break;
@@ -143,6 +185,15 @@ static void poll_motion(uint32_t now)
     rng_mix(ticks());                       /* 加速度计用自己的时钟，到达时刻带抖动 */
     if (!acc_read(a, &raw)) return;
     rng_mix(raw);
+    if (mode == M_CAST) {                   /* 只看有没有倒过来，不认摇动 */
+        int32_t d;
+        if (!flip_ready || a[0] * a[0] + a[1] * a[1] < FLIP_MG * FLIP_MG) return;
+        if (!g0[0] && !g0[1]) { g0[0] = a[0]; g0[1] = a[1]; return; }
+        d = g0[0] * a[0] + g0[1] * a[1];
+        if (d < -FLIP_MG * FLIP_MG) { if (++flip_ready > 20) enter(M_FLIP, 0); }     /* 连续约 0.2 s 才算 */
+        else flip_ready = 1;
+        return;
+    }
     switch (shake_feed(&shake, &SHAKE_CFG, a, now)) {
     case SHAKE_START: seed = raw ^ ticks(); enter(M_SHAKE, 0); break;
     case SHAKE_DONE:  do_cast(1); break;
@@ -162,7 +213,7 @@ static void poll_key(uint32_t now)
         rng_mix(ticks());
         if (k) { t_down = now; lng = 0; }
         else if (!lng) {
-            if (mode == M_CAST || mode == M_NOTIME || mode == M_TEST) enter(vbus ? M_OFF : M_LINGER, 0);
+            if (mode == M_CAST || mode == M_INTRO || mode == M_FLIP || mode == M_NOTIME || mode == M_TEST) enter(vbus ? M_OFF : M_LINGER, 0);
             else if (mode != M_SHAKE) do_cast(0);
         }
     }
@@ -178,7 +229,7 @@ static void poll_field(uint32_t now)        /* 等手机读完再重放；一次
     field_on = f;
     if (field_due && now - t_on >= NFC_SHOW_DELAY_MS) {
         field_due = 0;
-        if (mode != M_CAST && mode != M_SHAKE) replay();
+        if (mode != M_CAST && mode != M_SHAKE && mode != M_INTRO && mode != M_FLIP) replay();
     }
 }
 

@@ -13,7 +13,14 @@ typedef uint8_t fb_t[16][8];
 #define ANIM_END    12500
 void anim_cast(const cast_t *c, uint32_t t, fb_t fb);
 void anim_noise(uint32_t t, uint32_t seed, fb_t fb);
-void anim_wait(uint32_t t, fb_t fb);            /* 拿起后等待摇动：微亮梅花呼吸 */
+void anim_wait(uint32_t t, fb_t fb);            /* 拿起后等待摇动：梅花，花瓣一片片落下 */
+/* 彩蛋：只加画面，不改卦象和签等 */
+#define ANIM_FACE_MS    1800
+void anim_face(uint32_t t, fb_t fb);            /* 再三渎，渎则不告：闭眼摇头 */
+#define ANIM_NEWYEAR_MS 4400
+void anim_newyear(uint8_t branch, uint32_t t, fb_t fb);     /* 正月初一第一签：烟花，羊年再出“羊”字 */
+#define ANIM_FLIP_MS    4500
+void anim_flip(uint32_t t, fb_t fb);            /* 否极泰来：“下下”倒过来是“上上” */
 #define ANIM_NOTIME_MS 2400
 void anim_notime(uint32_t t, fb_t fb);          /* 未校时：钟面闪烁 */
 void anim_battery(uint32_t t, uint8_t pct, uint8_t charging, fb_t fb);

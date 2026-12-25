@@ -24,6 +24,10 @@
 #define LINGER_MS           4000        /* 签等熄灭后，还能直接再摇的时间 */
 #define USB_BATT_MS         10000       /* 插上 USB 显示电量的时间 */
 #define KEY_LONG_MS         1000
+#define XIAXIA_HOLD_MS      3000        /* “下下签”多停一会儿，等人把签倒过来（否极泰来） */
+#define FLIP_MG             350         /* 签身方向的重力要超过它才判断倒没倒过来 */
+#define AGAIN_N             3           /* 一分钟内摇到第几次，先摇头（再三渎） */
+#define AGAIN_S             60
 #define NFC_SHOW_DELAY_MS   400         /* 手机靠近后多久重放卦象，先让手机读完 */
 
 /* 电池（mV）。BAT_CAL 按万用表实测修正，单位千分之一 */

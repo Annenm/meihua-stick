@@ -9,7 +9,7 @@ static const uint8_t G_ZHONG[16]      = {0,0,0x18,0x18,0xFF,0xFF,0xDB,0xDB,0xDB,
 static const uint8_t G_XIA[16]        = {0,0,0xFF,0xFF,0x18,0x18,0x1E,0x1E,0x18,0x18,0x18,0x18,0x18,0x18,0,0};
 static const uint8_t G_XIAXIA[16]     = {0xFF,0xFF,0x18,0x1E,0x1E,0x18,0x18,0,0,0xFF,0xFF,0x18,0x1E,0x1E,0x18,0x18};
 static const uint8_t *const G_GRADE[6] = {G_XIAXIA, G_XIA, G_ZHONG, G_ZHONGSHANG, G_SHANG, G_SHANGSHANG};
-static const uint8_t G_PLUM[16]  = {0,0,0,0,0x18,0x18,0xDB,0xE7,0x24,0x66,0x42,0,0,0,0,0};
+static const uint8_t G_PLUM[16]  = {0,0,0,0,0x18,0x18,0,0xDB,0xDB,0,0x66,0x66,0,0,0,0};   /* 五瓣加花蕊 */
 static const uint8_t G_CLOCK[16] = {0,0,0,0,0x3C,0x42,0x91,0x91,0x9D,0x81,0x42,0x3C,0,0,0,0};
 static const uint8_t G_BATT[16]  = {0x3C,0xFF,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0xFF};
 static const uint8_t G_ARROW[16] = {0,0,0x18,0x3C,0x7E,0xFF,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0,0,0};
@@ -108,10 +108,105 @@ void anim_noise(uint32_t t, uint32_t seed, fb_t fb)
         }
 }
 
+static void dot(int x, int y, uint8_t k, fb_t fb)
+{
+    if (x >= 0 && x < 8 && y >= 0 && y < 16 && fb[y][x] < k) fb[y][x] = k;
+}
+
 void anim_wait(uint32_t t, fb_t fb)
 {
+    static const uint8_t X0[8] = {2, 5, 3, 6, 1, 4, 6, 3};      /* 各花瓣的起点列 */
+    static const int8_t SWAY[8] = {0, 1, 1, 0, 0, -1, -1, 0};
+    int i, x, y;
     memset(fb, 0, sizeof(fb_t));
     bitmap(G_PLUM, 24 + (255 - wave(t * 1024 / 2400)) * 72 / 255, fb);
+    for (y = 0; y < 8; y++) memcpy(fb[y], fb[y + 4], 8);        /* 花移到上半部，下面留给花瓣 */
+    for (y = 8; y < 12; y++) memset(fb[y], 0, 8);
+    for (i = 0; i < 8; i++) {
+        uint32_t s = i * 800 + 300, u;
+        if (t < s) break;
+        u = t - s;
+        if (u >= 2400) { dot((X0[i] + SWAY[7]) & 7, 15, 40, fb); continue; }       /* 落在底行，越积越多 */
+        y = 8 * 256 + u * (7 * 256) / 2400;                     /* 行 8 → 15，相邻两行按比例分亮度 */
+        x = X0[i] + (y / 256 >= 15 ? 0 : SWAY[(u / 300 + i) & 7]);
+        dot(x, y / 256, 120 * (256 - y % 256) / 256, fb);
+        dot(x, y / 256 + 1, 120 * (y % 256) / 256, fb);
+    }
+}
+
+void anim_face(uint32_t t, fb_t fb)
+{
+    static const int8_t DX[4] = {-1, 0, 1, 0};
+    static const uint8_t F[6] = {0x66, 0, 0, 0, 0x18, 0x24};    /* 闭着的双眼，撇着的嘴 */
+    int x, y, d = t < 300 || t >= 1500 ? 0 : DX[(t - 300) / 150 % 4];
+    memset(fb, 0, sizeof(fb_t));
+    for (y = 0; y < 6; y++)
+        for (x = 0; x < 8; x++)
+            if ((F[y] >> (7 - x)) & 1) dot(x + d, y + 5, 200, fb);
+}
+
+/* 一朵烟花：先升空，再炸开成圈。cx、cy 用半格坐标 */
+static void burst(uint32_t t, int cx, int cy, fb_t fb)
+{
+    int x, y;
+    if (t < 450) {
+        y = 15 - (int)(t * (15 - cy / 2) / 450);
+        dot(cx / 2, y, 220, fb); dot(cx / 2, y + 1, 90, fb); dot(cx / 2, y + 2, 35, fb);
+        return;
+    }
+    t -= 450;
+    if (t >= 800) return;
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 8; x++) {
+            int dx = 2 * x - cx, dy = 2 * y - cy, r = 1 + (int)t * 12 / 800, d2 = dx * dx + dy * dy, k = 255 - (int)t * 255 / 800;
+            if (d2 >= (r - 1) * (r - 1) && d2 <= (r + 1) * (r + 1)) dot(x, y, k, fb);
+            else if (d2 < (r - 1) * (r - 1) && ((x * 5 + y * 3 + t / 90) & 3) == 0) dot(x, y, k / 3, fb);     /* 圈里的余烬 */
+        }
+}
+
+void anim_newyear(uint8_t branch, uint32_t t, fb_t fb)
+{
+    static const uint8_t YANG[16] = {0, 0, 0, 0x42, 0x24, 0xFF, 0x18, 0x7E, 0x18, 0xFF, 0x18, 0x18, 0x18, 0, 0, 0};
+    memset(fb, 0, sizeof(fb_t));
+    if (t < 2800) {
+        burst(t, 7, 9, fb);
+        if (t >= 850) burst(t - 850, 4, 14, fb);
+        if (t >= 1500) burst(t - 1500, 10, 8, fb);
+        return;
+    }
+    t -= 2800;
+    bitmap(branch == 8 ? YANG : G_PLUM, t < 300 ? ramp(t, 300) : t < 1300 ? 255 : 255 - ramp(t - 1300, 300), fb);
+}
+
+/* 画的是倒过来的“上上”，所以倒着拿正好是正的 */
+void anim_flip(uint32_t t, fb_t fb)
+{
+    int x, y, i;
+    uint8_t k = t < 500 ? 90 : t < 900 ? 90 + (t - 500) * 165 / 400 : t > ANIM_FLIP_MS - 600 ? (uint32_t)(255 - ramp(t - (ANIM_FLIP_MS - 600), 600)) : 255;
+    memset(fb, 0, sizeof(fb_t));
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 8; x++)
+            if ((G_SHANGSHANG[15 - y] >> x) & 1) fb[y][x] = k;
+    if (t < 1800) {                                             /* 两颗光点沿边框相对绕一圈 */
+        for (i = 0; i < 5; i++) {
+            int p = (int)(t * 44 / 1800) - i, q;
+            if (p < 0) break;
+            for (q = 0; q < 2; q++) {
+                int n = p % 44;
+                x = n < 8 ? n : n < 22 ? 7 : n < 30 ? 29 - n : 0;
+                y = n < 8 ? 0 : n < 22 ? n - 7 : n < 30 ? 15 : 44 - n;
+                if (q) { x = 7 - x; y = 15 - y; }
+                dot(x, y, 255 - i * 50, fb);
+            }
+        }
+    } else if (t < ANIM_FLIP_MS - 600) {                        /* 空白处闪星 */
+        for (i = 0; i < 6; i++) {
+            uint32_t c = (t + i * 170) / 500, h = (c * 2654435761u + i * 40503u) >> 7;
+            uint8_t w = 255 - wave((t + i * 170) % 500 * 1024 / 500);
+            x = h & 7; y = (h >> 3) & 15;
+            if (!((G_SHANGSHANG[15 - y] >> x) & 1)) dot(x, y, w / 2 + w / 5, fb);
+        }
+    }
 }
 
 void anim_notime(uint32_t t, fb_t fb)

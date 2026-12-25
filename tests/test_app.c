@@ -21,7 +21,7 @@ static int fails;
 
 /* ---- 外界：由脚本决定 ---- */
 static struct { uint32_t ms; char what; int v; const char *s; } ev[64]; static int nev, iev;
-static int key, vbus_, field, motion, mv = 3900, chg = 1, pc, asleep, iap, sleeps; static uint64_t slept;
+static int gy = 0, gz = 1000; static int key, vbus_, field, motion, mv = 3900, chg = 1, pc, asleep, iap, sleeps; static uint64_t slept;
 static const char *line; static char reply[4096];
 /* ---- 芯片 ---- */
 static uint8_t acc[64], tag[64][16], ledr[256], flash[1024]; static uint64_t drdy; static int accint, bad_nfc, led_frames, led_peak, ee_wr; static uint64_t tag_busy;
@@ -32,7 +32,7 @@ static void world(void)
     double t = us / 1e6;
     while (iev < nev && us >= ev[iev].ms * 1000ull) {
         switch (ev[iev].what) { case 'k': key = ev[iev].v; break; case 'v': vbus_ = ev[iev].v; break; case 'f': field = ev[iev].v; break;
-        case 'm': motion = ev[iev].v; break; case 'b': mv = ev[iev].v; break; case 'l': line = ev[iev].s; break; case 'p': pc = ev[iev].v; break; }
+        case 'm': motion = ev[iev].v; break; case 'b': mv = ev[iev].v; break; case 'g': gy = ev[iev].v; gz = 600; break; case 'l': line = ev[iev].s; break; case 'p': pc = ev[iev].v; break; }
         iev++;
     }
     if (acc[0x3F] & 0x20) { if (motion) accint = 1; }                   /* 唤醒模式，锁存 */
@@ -87,7 +87,7 @@ int i2c_read(uint8_t a, uint8_t r, uint8_t *d, int n, int gap)
     int i; adv(25 * (n + 3));
     if (a == ADDR_ACC) {
         if (r == 0x0F) { *d = 0x44; return 1; }
-        if (r == 0x28) { double t = us / 1e6, x = motion == 2 ? 2 * sin(6.283 * 4 * t) : 0, g[3] = {x, .3 * x, 1};
+        if (r == 0x28) { double t = us / 1e6, x = motion == 2 ? 2 * sin(6.283 * 4 * t) : 0, g[3] = {x, .3 * x + gy / 1000., gz / 1000.};
             for (i = 0; i < 3; i++) { int16_t v = (int16_t)(g[i] * 8192) + rand() % 40; d[2 * i] = v & 0xFC; d[2 * i + 1] = v >> 8; } }
         accint = 0; world(); return 1; }
     if (a == ADDR_NFC) { CHECK(gap, "读标签要先停止再等 50 us"); if (field) bad_nfc++; memcpy(d, tag[r], n); if (!r) d[0] = 4; return us >= tag_busy; }
@@ -125,7 +125,7 @@ int main(int c, char **v)
     int k = atoi(v[1]); const char *url = "https://example.org/m"; char want[128], q[64]; (void)c; (void)casts_lit;
     if (k != 1) persist(v[2], 0); else memset(flash, 0xFF, sizeof flash);
     if (k == 9) R8_GLOB_RESET_KEEP = 0;                                 /* 断电 */
-    begin(); srand(k);
+    begin(); srand(k); end_us = ~0ull;                                   /* 准备阶段不计时 */
     switch (k) {
     case 1: puts("1 首次上电：没校时，拿起没摇；再拿起摇一次；短按"); at(5000, 'm', 1, 0); at(5200, 'm', 0, 0); shake_at(30000); at(70000, 'k', 1, 0); at(70120, 'k', 0, 0); run_ms(90000);
         CHECK(has_last && !last_cast.has_time && !last_cast.timed, "应为纯随机卦"); CHECK(tag[0][12] == 0xE1 && tag[0][14] == 0x6D, "CC 没写"); CHECK(tag[1][5] == 'T', "没网址时应为文字记录");
@@ -133,9 +133,9 @@ int main(int c, char **v)
     case 2: puts("2 插电脑：查询、设网址、校时、自检；插着时摇动不响应"); at(1000, 'v', 1, 0); at(1000, 'p', 1, 0); at(2000, 'l', 0, "?"); at(2100, 'l', 0, "U https://example.org/m"); at(2200, 'l', 0, "T 2027 2 6 8 30 0"); at(2300, 'l', 0, "I"); at(2400, 'l', 0, "U http://bad"); at(2500, 'l', 0, "T 2027 2 30 8 30 0"); at(2600, 'l', 0, "zz"); shake_at(4000); shake_at(20000); at(40000, 'v', 0, 0); run_ms(50000);
         printf("%s", reply); CHECK(!strcmp(cfg.url, url), "网址"); CHECK(cfg.sync, "校时"); CHECK(!strstr(reply, "失败") && strstr(reply, "\"nfc\":1") && strstr(reply, "ERR 网址") && strstr(reply, "ERR 时间"), "回答");
         CHECK(lit_us > 9e6 && lit_us < 12e6, "电量应亮约 10 s，实际 %.1f", lit_us / 1e6); CHECK(!strncmp(link_(), url, strlen(url)), "换网址后标签应重写: %s", link_()); break;
-    case 3: puts("3 校时后摇一次：链接带时间和随机数"); shake_at(3000); run_ms(40000);
+    case 3: puts("3 校时后摇一次：链接带时间和随机数；当天是正月初一，先放烟花"); shake_at(3000); run_ms(40000);
         CHECK(last_cast.has_time && last_cast.t.branch == 8 && last_cast.t.month == 1 && last_cast.t.day == 1 && last_cast.t.hour == 5, "农历 %d %d %d %d", last_cast.t.branch, last_cast.t.month, last_cast.t.day, last_cast.t.hour);
-        cast_query(&last_cast, q, sizeof q); snprintf(want, sizeof want, "%s#%s", url, q); printf("  %s\n", link_()); CHECK(!strcmp(want, link_()), "链接不符"); CHECK(slept > 18e6, "没及时睡 %.1f", slept / 1e6); CHECK(lit_us > 13e6 && lit_us < 17e6, "亮 %.1f s", lit_us / 1e6); break;
+        cast_query(&last_cast, q, sizeof q); snprintf(want, sizeof want, "%s#%s", url, q); printf("  %s\n", link_()); CHECK(!strcmp(want, link_()), "链接不符"); CHECK(slept > 14e6, "没及时睡 %.1f", slept / 1e6); CHECK(lit_us > 19e6 && lit_us < 20.5e6, "亮 %.1f s", lit_us / 1e6); break;
     case 4: puts("4 短按 = 时间起卦；长按 = 重放；显示中短按 = 熄灭"); at(1000, 'k', 1, 0); at(1100, 'k', 0, 0); at(3000, 'k', 1, 0); at(3100, 'k', 0, 0); at(20000, 'k', 1, 0); at(21500, 'k', 0, 0); run_ms(45000);
         CHECK(last_cast.timed && last_cast.has_time, "应为时间卦"); CHECK(lit_us > 11e6 && lit_us < 13e6, "第一次 2 s 后熄灭 + 重放约 10 s，实际 %.1f", lit_us / 1e6); CHECK(!strstr(link_(), "&r="), "时间卦不应有随机数"); break;
     case 5: puts("5 手机贴着时摇：等手机离开才写标签；一直贴着不反复亮"); at(2500, 'f', 1, 0); shake_at(3000); at(60000, 'f', 0, 0); run_ms(70000);
@@ -148,6 +148,14 @@ int main(int c, char **v)
         CHECK(lit_us > 15e6 && lit_us < 18e6, "亮 %.1f s", lit_us / 1e6); CHECK(last_cast.timed, "极低电量按键仍应起卦"); cast_query(&last_cast, q, sizeof q); CHECK(strstr(link_(), q), "链接"); break;
     case 9: puts("9 断过电：时间作废；连起 20 卦后最后一卦能读回"); { int i; for (i = 0; i < 20; i++) shake_at(5000 + i * 20000); } run_ms(410000);
         CHECK(!cfg.sync && !last_cast.has_time, "时间应作废"); saved = last_cast; CHECK(!strcmp(cfg.url, url), "网址应保留"); break;
+    case 11: case 12: puts(k == 11 ? "11 下下签倒过来：否极泰来" : "12 下下签没倒过来：正常结束"); { int i; uint8_t r[3]; store_load(); for (i = 0; i < 240; i++) { r[0] = i; r[1] = i / 3; r[2] = i / 7; meihua_cast(NULL, r, &last_cast); if (last_cast.grade == GRADE_XIAXIA) break; } CHECK(i < 240, "找不到下下签"); store_cast(); us = fed = last_us = max_gap = 0; }
+        at(500, 'g', 800, 0); at(1000, 'k', 1, 0); at(2200, 'k', 0, 0); if (k == 11) at(10500, 'g', -800, 0); run_ms(30000);     /* 长按重放，从本卦开始 */
+        if (k == 11) CHECK(lit_us > 12.4e6 && lit_us < 13.4e6, "亮 %.1f s", lit_us / 1e6); else CHECK(lit_us > 12.7e6 && lit_us < 13.5e6, "亮 %.1f s", lit_us / 1e6);
+        CHECK(slept > 8e6, "没睡 %.1f", slept / 1e6); break;
+    case 13: puts("13 一分钟内连摇三次：第三次先摇头；第四次隔久了不摇头"); shake_at(1000); shake_at(18500); shake_at(36000); shake_at(130000); run_ms(170000);
+        CHECK(lit_us > 4 * 15.4e6 + 1.6e6 && lit_us < 4 * 15.7e6 + 2.1e6, "亮 %.2f s", lit_us / 1e6); break;
+    case 14: puts("14 正月初一：第一签放烟花，第二签不放"); { uint16_t d = 6; store_load(); RTC_InitTime(2027, 2, d, 9, 0, 0); cfg.sync = 1; store_cfg(); memset(&last_cast, 0, sizeof last_cast); store_cast(); us = fed = last_us = max_gap = 0; } R8_GLOB_RESET_KEEP = KEEP_RUNNING; at(1000, 'k', 1, 0); at(1100, 'k', 0, 0); at(40000, 'k', 1, 0); at(40100, 'k', 0, 0); run_ms(70000);
+        CHECK(last_cast.t.month == 1 && last_cast.t.day == 1, "日期"); CHECK(lit_us > 29.1e6 && lit_us < 29.8e6, "亮 %.2f s，应为 4.4 + 12.5 × 2", lit_us / 1e6); break;
     case 10: puts("10 重启后读回第 9 项的最后一卦"); run_ms(1000); CHECK(has_last && !memcmp(&saved, &last_cast, sizeof saved), "不一致"); break;
     }
     CHECK(max_gap < 400000, "最长 %.0f ms 没喂狗", max_gap / 1e3);
