@@ -34,6 +34,7 @@ dl{border-top:1px solid var(--line)}
 dl div{display:grid;grid-template-columns:4.5em 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 dd{overflow-wrap:anywhere}
 .note{margin-top:18px}
+.one{white-space:nowrap;font-size:min(14px,3.9vw)}
 h2{font-size:22px;margin:28px 0 6px}
 button,input{font:inherit;border-radius:6px;border:1px solid var(--line);padding:10px 16px;min-height:46px}
 button{background:#fff;color:var(--red);cursor:pointer}
@@ -64,7 +65,7 @@ html[lang=en] dl div{grid-template-columns:6.2em 1fr}
 <p class="say" id="say"></p>
 <div class="three" id="three"></div>
 <dl id="how"></dl>
-<p class="note" data-t="note"></p>
+<p class="note one" data-t="note"></p>
 </section>
 
 <section id="bad" hidden>
@@ -99,7 +100,7 @@ const GR=['下下签','下签','中签','中上签','上签','上上签'];
 const L={zh:{
  name:'梅花签',other:'English',ben:'本卦',hu:'互卦',bian:'变卦',colon:'：',
  say:['宜静不宜动，先把手边的事收好，过了这阵再说。','眼下阻力稍大，缓一缓，换个时机更合适。','付出在前，回报在后，量力而行，别急着要结果。','主动权在自己手里，多用一分力，就多一分收获。','内外同心，稳稳当当，照原来的步子走就好。','外势来助，顺水行舟，想做的事放手去做。'],
- note:'按梅花易数起卦，结果由签里的随机数和农历时间算出。图个彩头，别当真。',noTime:'未校时，只用随机数',mv:'动爻',ty:'体用',how:'起卦',
+ note:'图个彩头，别当真哦！Ciallo～(∠・ω< )⌒☆',noTime:'未校时，只用随机数',mv:'动爻',ty:'体用',how:'起卦',
  rnd:(r,t)=>`摇动随机数 ${r.join('、')}`+(t?'，加上农历年月日时':''),key:'只用按下按键时的农历年月日时',
  badH:'这条链接里的卦象不完整',badP:'请再碰一次签背面上方的线圈，手机停留一秒左右。',
  toolH:'电脑校时',toolP:'用数据线把签接到电脑，点“连接”，在弹出的列表里选 PCB Fortune Stick。写进去的是这台电脑的当地时间。',link:'连接',sync:'把电脑时间写进签',
@@ -111,7 +112,7 @@ const L={zh:{
  name:'MEIHUA STICK',other:'中文',ben:'Now',hu:'Within',bian:'Becoming',colon:': ',
  gen:['Lowest fortune','Low fortune','Fair fortune','Good fortune','Great fortune','Supreme fortune'],
  say:['Stay still for now. Finish what is already in your hands and let this pass.','There is some resistance today. Slow down and pick a better moment.','You give first and receive later. Go at your own pace.','The lead is yours. A little more effort brings a little more reward.','Inside and outside agree. Keep going the way you are going.','The current is with you. Go ahead with what you have in mind.'],
- note:'Cast with Meihua Yishu (Plum Blossom Numerology) from random numbers made by your shake and the lunar date and hour. Just for fun.',noTime:'Clock not set, random numbers only',mv:'Moving line',ty:'Relation',how:'Cast from',
+ note:'Just for fun! Ciallo～(∠・ω< )⌒☆',noTime:'Clock not set, random numbers only',mv:'Moving line',ty:'Relation',how:'Cast from',
  rnd:(r,t)=>`Shake numbers ${r.join(', ')}`+(t?' plus the lunar year, month, day and hour':''),key:'The lunar year, month, day and hour when the button was pressed',
  badH:'This link is incomplete',badP:'Tap the coil at the top of the back again and hold your phone there for about a second.',
  toolH:'Set the clock',toolP:'Connect the stick to a computer with a USB data cable, press Connect and choose PCB Fortune Stick. The stick gets this computer’s local time.',link:'Connect',sync:'Write computer time',
