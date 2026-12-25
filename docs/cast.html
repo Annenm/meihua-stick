@@ -33,9 +33,9 @@ button.go{min-width:9em}
 <script>
 'use strict';
 const L={zh:{name:'梅花签',other:'English',h:'在线起一卦',touch:'心里想好一件事，摇一摇手机，或者点“起卦”。',mouse:'心里想好一件事，点“起卦”，或者按空格键。',go:'起卦',skip:'直接看结果',allow:'允许摇一摇',denied:'没有打开摇一摇，点“起卦”也一样。',ready:'可以摇了',shaking:'摇卦中',stick:'签面点阵',
- ben:'本卦',hu:'互卦',bian:'变卦',flip:'否极泰来：倒过来就是“上上”',note:'随机数由浏览器产生，加上现在的农历时间，算法和签里的一样。',noTime:'这台设备的日期超出了农历表的范围，这次只用随机数。'},
+ ben:'本卦',hu:'互卦',bian:'变卦',flip:'否极泰来：倒过来就是“上上”',note:'使用浏览器随机数+农历时间',noTime:'这台设备的日期超出了农历表的范围，这次只用随机数。'},
 en:{name:'MEIHUA STICK',other:'中文',h:'Cast online',touch:'Think of one question, then shake your phone or press Cast.',mouse:'Think of one question, then press Cast or the space bar.',go:'Cast',skip:'Show the result',allow:'Allow shaking',denied:'Shaking is off. The Cast button works just as well.',ready:'Ready. Shake now.',shaking:'Shaking',stick:'LED face of the stick',
- ben:'Now',hu:'Within',bian:'Becoming',flip:'Turned over, 下下 (lowest) reads 上上 (supreme)',note:'Random numbers from your browser plus the current lunar date and hour, with the same method as the stick.',noTime:'The date on this device is outside the lunar table, so only random numbers are used.'}};
+ ben:'Now',hu:'Within',bian:'Becoming',flip:'Turned over, 下下 (lowest) reads 上上 (supreme)',note:'Uses browser random numbers + lunar time',noTime:'The date on this device is outside the lunar table, so only random numbers are used.'}};
 let T=L.en;
 
 /* ---- 点阵画面：时间线和字形同固件 core/anim.c，亮度 0–1 ---- */
