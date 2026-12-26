@@ -73,7 +73,7 @@ VSW is wired straight to VDCID on this board, so the internal DC-DC converter st
 
 - [Annenm](https://github.com/Annenm): idea, hardware design, PCB routing, interaction and look
 - Claude Opus (Anthropic): schematic, first PCB placement, firmware, web pages and tests
-- GPT Astra (OpenAI Codex): code review of the firmware and web pages
+- GPT Astra (OpenAI Codex): code review of firmware 0.2 and the web pages
 
 ## Third-party code
 

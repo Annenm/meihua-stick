@@ -82,7 +82,7 @@
 
 - [Annenm](https://github.com/Annenm)：创意、硬件设计、PCB 布线、交互与外观
 - Claude Opus（Anthropic）：原理图、PCB 初步布局、固件、网页和测试
-- GPT Astra（OpenAI Codex）：固件和网页的代码审查
+- GPT Astra（OpenAI Codex）：0.2 版固件和网页的代码审查
 
 ## 第三方代码
 
