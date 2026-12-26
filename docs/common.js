@@ -19,13 +19,14 @@ const BR='子丑寅卯辰巳午未申酉戌亥',MO='正二三四五六七八九�
 const dayName=d=>d===20?'二十':d===30?'三十':['初','十','廿'][Math.floor((d-1)/10)]+DG[(d-1)%10];
 const mod=(v,n)=>v%n||n;
 let lang='en';
+if(typeof Element!=='undefined'&&!Element.prototype.replaceChildren) Element.prototype.replaceChildren=function(...n){ this.textContent=''; this.append(...n); }; // 旧浏览器
 const LUNAR='38CEA5 5E0725 48064B 32AC97 560CAB 42055A 2C6AD6 520B69 3D7752 620B52 4C0B25 36DA4B 5A0A4B 4404AB 2EA55B 5405AD 3E0B6A 2A5B52 500D92 3AFD25 5E0D25 480A55 32B4AD 5804B6 4005B5 2C6DAA 520EC9 3F1E92 620E92 4C0D26 36CA56 5A0A57 440556 2E86D5 540755 400749'.split(' ').map(x=>parseInt(x,16)); // 2025–2060，与固件 core/lunar_table.h 相同
-function lunarOf(y,m,d,h){                       // 公历 → [年支,月,日,时支]，算法同 core/lunar.c；超出范围返回 null
+function lunarOf(y,m,d,h){                       // 公历 → [年支,月,日,时支]（.leap = 闰月），算法同 core/lunar.c；超出范围返回 null
   const leapY=v=>v%4===0&&v%100!==0||v%400===0;
   let n=(Date.UTC(y,m-1,d)-Date.UTC(y,0,1))/864e5+(h===23),t=LUNAR[y-2025]; if(!t) return null;
   if(n<(t>>17&63)){ y--; n+=365+leapY(y); t=LUNAR[y-2025]; if(!t) return null; }
   n-=t>>17&63; const leap=t>>13&15; let i=0; for(;i<12+(leap>0);i++){ const k=29+(t>>i&1); if(n<k) break; n-=k; }
-  return[(y+8)%12+1,leap&&i+1>leap?i:i+1,n+1,Math.floor((h+1)/2)%12+1];
+  const o=[(y+8)%12+1,leap&&i+1>leap?i:i+1,n+1,Math.floor((h+1)/2)%12+1]; o.leap=leap>0&&i===leap; return o;
 }
 function castOf(t,r){                            // t=[年支,月,日,时支] 或 null，r=三个随机数 → 上卦、下卦、动爻
   const d=t?t[0]+t[1]+t[2]:0,e=d+(t?t[3]:0); return[mod(d+r[0],8),mod(e+r[1],8),mod(e+r[2],6)];

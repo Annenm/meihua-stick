@@ -10,6 +10,8 @@
 #include "i2c.h"
 #include "usb.h"
 #include "store.h"
+#include "noise.h"
+#include "../core/rng.h"
 
 uint32_t R32_PA_PIN, R32_PB_PIN, R32_PB_OUT, R32_PB_CLR; uint8_t R8_GLOB_RESET_KEEP;
 static mock_tick tk; mock_tick *SysTick = &tk;
@@ -17,6 +19,7 @@ int app_main(void);
 
 static uint64_t us, end_us, fed; static jmp_buf out; static uint32_t max_gap;
 static int fails;
+static int ee_fail;                                                  /* 数据闪存接下来几次写入失败 */
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("  失败 %d 行: ", __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
 
 /* ---- 外界：由脚本决定 ---- */
@@ -25,17 +28,18 @@ static int gy = 0, gz = 1000; static int key, vbus_, field, motion, mv = 3900, c
 static const char *line; static char reply[4096];
 /* ---- 芯片 ---- */
 static uint8_t acc[64], tag[64][16], ledr[256], flash[1024]; static uint64_t drdy; static int accint, bad_nfc, led_frames, led_peak, ee_wr; static uint64_t tag_busy;
-static int casts_lit; static time_t rtc0; static uint64_t rtc_us; static uint64_t lit_us, last_us;
+static int tag0_bad, casts_lit, acc_dead; static time_t rtc0; static uint64_t rtc_us; static uint64_t lit_us, last_us;
 
 static void world(void)
 {
     double t = us / 1e6;
     while (iev < nev && us >= ev[iev].ms * 1000ull) {
         switch (ev[iev].what) { case 'k': key = ev[iev].v; break; case 'v': vbus_ = ev[iev].v; break; case 'f': field = ev[iev].v; break;
-        case 'm': motion = ev[iev].v; break; case 'b': mv = ev[iev].v; break; case 'g': gy = ev[iev].v; gz = 600; break; case 'l': line = ev[iev].s; break; case 'p': pc = ev[iev].v; break; }
+        case 'm': motion = ev[iev].v; break; case 'b': mv = ev[iev].v; break; case 'g': gy = ev[iev].v; gz = 600; break; case 'l': line = ev[iev].s; break; case 'p': pc = ev[iev].v; break; case 'x': acc_dead = ev[iev].v; break; }
         iev++;
     }
     if (acc[0x3F] & 0x20) { if (motion) accint = 1; }                   /* 唤醒模式，锁存 */
+    else if (acc_dead) accint = 0;
     else if (acc[0x23] & 1) { if (us - drdy >= 10000) { drdy = us; accint = 1; } }
     else accint = 0;
     if (R32_PB_CLR) { R32_PB_OUT &= ~R32_PB_CLR; R32_PB_CLR = 0; }
@@ -56,10 +60,16 @@ int charging(void) { return vbus_ && chg; }
 void chrg_pull(int v) { (void)v; }
 uint16_t bat_mv(void) { return mv; }
 uint8_t bat_pct(uint16_t m, int v) { (void)v; return m > 4100 ? 100 : (m - 3300) / 8; }
-void board_sleep(int a)
+static int noise_n;
+void noise_mix(void) { noise_n++; adv(10000); rng_mix(rand()); } int noise_ok(void) { return 1; }
+void noise_stat(noise_t *t, int b) { t->n = 4096; t->min = 2000 + b; t->max = 2010; t->top = 700; }
+static int lse = 1; int x32k_ok(void) { return lse; } int x32k_used(void) { return lse; }
+void board_sleep(int a, int xv, int xf)
 {
     uint64_t t = us; int k = key, v = vbus_, f = field, m = accint;
-    CHECK(!(R32_PB_OUT & PIN_LED_SDB), "睡眠时点阵没关"); sleeps++; asleep = 1;
+    CHECK(!(R32_PB_OUT & PIN_LED_SDB), "睡眠时点阵没关"); CHECK(us >= tag_busy, "标签还在写就断了它的电");
+    if (key || vbus_ != xv || field != xf || (a && accint)) return;
+    sleeps++; asleep = 1;
     while (us - t < 60000000 && key == k && vbus_ == v && field == f && !(a && accint != m)) { fed = us; slept += 1000; adv(1000); }
     asleep = 0; fed = us;
 }
@@ -90,22 +100,22 @@ int i2c_read(uint8_t a, uint8_t r, uint8_t *d, int n, int gap)
         if (r == 0x28) { double t = us / 1e6, x = motion == 2 ? 2 * sin(6.283 * 4 * t) : 0, g[3] = {x, .3 * x + gy / 1000., gz / 1000.};
             for (i = 0; i < 3; i++) { int16_t v = (int16_t)(g[i] * 8192) + rand() % 40; d[2 * i] = v & 0xFC; d[2 * i + 1] = v >> 8; } }
         accint = 0; world(); return 1; }
-    if (a == ADDR_NFC) { CHECK(gap, "读标签要先停止再等 50 us"); if (field) bad_nfc++; memcpy(d, tag[r], n); if (!r) d[0] = 4; return us >= tag_busy; }
+    if (a == ADDR_NFC) { CHECK(gap, "读标签要先停止再等 50 us"); if (field) bad_nfc++; memcpy(d, tag[r], n); if (!r) d[0] = tag0_bad ? 0 : 4; return us >= tag_busy; }
     return 0;
 }
 
 /* ---- 闪存、RTC、USB ---- */
 void SYS_DisableAllIrq(uint32_t *p) { *p = 0; } void SYS_RecoverIrq(uint32_t p) { (void)p; }
 uint32_t EEPROM_ERASE(uint32_t a, uint32_t n) { CHECK(a % 256 == 0 && a + n <= sizeof flash, "擦除 %u", a); memset(flash + a, 0xFF, n); adv(3000); return 0; }
-uint32_t EEPROM_WRITE(uint32_t a, void *p, uint32_t n) { uint32_t i; for (i = 0; i < n; i++) flash[a + i] &= ((uint8_t *)p)[i]; adv(1000); return 0; }   /* 只能 1→0 */
+uint32_t EEPROM_WRITE(uint32_t a, void *p, uint32_t n) { uint32_t i; if (ee_fail) { ee_fail--; n /= 2; } for (i = 0; i < n; i++) flash[a + i] &= ((uint8_t *)p)[i]; adv(1000); return 0; }   /* 只能 1→0 */
 uint32_t EEPROM_READ(uint32_t a, void *p, uint32_t n) { memcpy(p, flash + a, n); return 0; }
 void GET_UNIQUE_ID(uint8_t *b) { memcpy(b, "\1\2\3\4\5\6\7\10", 8); }
 uint32_t RTC_GetCycle32k(void) { return us * 32768 / 1000000; }
 void RTC_InitTime(uint16_t y, uint16_t mo, uint16_t d, uint16_t h, uint16_t m, uint16_t s) { struct tm t = {.tm_year = y - 1900, .tm_mon = mo - 1, .tm_mday = d, .tm_hour = h, .tm_min = m, .tm_sec = s}; rtc0 = _mkgmtime(&t); rtc_us = us; }
 void RTC_GetTime(uint16_t *y, uint16_t *mo, uint16_t *d, uint16_t *h, uint16_t *m, uint16_t *s) { time_t t = (rtc0 ? rtc0 : 1577836800) + (us - rtc_us) / 1000000; struct tm *g = gmtime(&t); *y = g->tm_year + 1900; *mo = g->tm_mon + 1; *d = g->tm_mday; *h = g->tm_hour; *m = g->tm_min; *s = g->tm_sec; }
-static int up;
-void usb_on(void) { up = 1; } void usb_off(void) { up = 0; } void usb_poll(void) {}
-int usb_active(void) { return up && pc; }
+static int up, known;                                                   /* known = 电脑认过；电脑休眠（pc 变 0）后仍算 */
+void usb_on(void) { up = 1; known = 0; } void usb_off(void) { up = known = 0; } void usb_poll(void) {}
+int usb_active(void) { if (up && pc) known = 1; return known; }
 char *usb_line(void) { static char b[256]; if (!line || !up) return NULL; strcpy(b, line); line = NULL; return b; }
 void usb_print(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(reply + strlen(reply), sizeof reply - strlen(reply), f, a); va_end(a); }
 
@@ -153,9 +163,23 @@ int main(int c, char **v)
         if (k == 11) CHECK(lit_us > 12.4e6 && lit_us < 13.4e6, "亮 %.1f s", lit_us / 1e6); else CHECK(lit_us > 12.7e6 && lit_us < 13.5e6, "亮 %.1f s", lit_us / 1e6);
         CHECK(slept > 8e6, "没睡 %.1f", slept / 1e6); break;
     case 13: puts("13 一分钟内连摇三次：第三次先摇头；第四次隔久了不摇头"); shake_at(1000); shake_at(18500); shake_at(36000); shake_at(130000); run_ms(170000);
-        CHECK(lit_us > 4 * 15.4e6 + 1.6e6 && lit_us < 4 * 15.7e6 + 2.1e6, "亮 %.2f s", lit_us / 1e6); break;
+        { int i, ok = 0; for (i = 0; i < 5; i++) { double x = lit_us / 1e6 - 61.65; ok |= x > 2.6 * i - 0.3 && x < 3.0 * i + 0.3; } CHECK(ok, "亮 %.2f s，应为 61.65（含摇头 1.8）+ 约 3 × 下下签次数", lit_us / 1e6); } break;
     case 14: puts("14 正月初一：第一签放烟花，第二签不放"); { uint16_t d = 6; store_load(); RTC_InitTime(2027, 2, d, 9, 0, 0); cfg.sync = 1; store_cfg(); memset(&last_cast, 0, sizeof last_cast); store_cast(); us = fed = last_us = max_gap = 0; } R8_GLOB_RESET_KEEP = KEEP_RUNNING; at(1000, 'k', 1, 0); at(1100, 'k', 0, 0); at(40000, 'k', 1, 0); at(40100, 'k', 0, 0); run_ms(70000);
         CHECK(last_cast.t.month == 1 && last_cast.t.day == 1, "日期"); CHECK(lit_us > 29.1e6 && lit_us < 29.8e6, "亮 %.2f s，应为 4.4 + 12.5 × 2", lit_us / 1e6); break;
+    case 15: puts("15 充电时手机贴着起卦，手机离开后补写：写完才能睡"); store_load(); RTC_InitTime(2027, 3, 1, 9, 0, 0); cfg.sync = 1; store_cfg(); us = fed = last_us = max_gap = 0; R8_GLOB_RESET_KEEP = KEEP_RUNNING; at(1000, 'v', 1, 0); at(14000, 'f', 1, 0); at(14000, 'k', 1, 0); at(14100, 'k', 0, 0); at(50000, 'f', 0, 0); run_ms(60000);
+        cast_query(&last_cast, q, sizeof q); CHECK(ee_wr && strstr(link_(), q), "链接 %s", link_()); CHECK(slept > 15e6, "没睡 %.1f", slept / 1e6); break;
+    case 16: puts("16 电脑休眠再醒来：USB 一直在"); at(1000, 'v', 1, 0); at(1000, 'p', 1, 0); at(15000, 'p', 0, 0); at(40000, 'p', 1, 0); at(60000, 'l', 0, "?"); run_ms(70000); CHECK(up && strstr(reply, "fw"), "电脑醒来后没有回应"); break;
+    case 17: puts("17 摇到一半加速度计没了回应：不会一直亮着"); shake_at(1000); at(2600, 'x', 1, 0); run_ms(60000); CHECK(slept > 25e6, "只睡了 %.1f", slept / 1e6); CHECK(noise_n >= 2, "随机起卦前没有采噪声"); break;
+    case 18: puts("18 数据闪存写坏：旧设置和旧卦还在，之后能恢复"); { cast_t a; cfg_t g; int i, j; store_load(); g = cfg; for (i = 0; i < 9; i++) { last_cast.r[0] = i; CHECK(store_cast(), "写卦"); } a = last_cast;
+        for (j = 1; j <= 20; j++) { ee_fail = j; last_cast.r[0] = 100 + j; if (store_cast()) a = last_cast; ee_fail = 0; memset(&last_cast, 0, sizeof a); has_last = 0; store_load(); CHECK(has_last && !memcmp(&a, &last_cast, sizeof a), "连坏 %d 次后上一卦丢了", j); }
+        for (j = 0; j < 3; j++) { ee_fail = 1; strcpy(cfg.url, "https://bad"); CHECK(!store_cfg(), "应报告失败"); ee_fail = 0; memset(&cfg, 0, sizeof cfg); store_load(); CHECK(!memcmp(&g, &cfg, sizeof g), "设置丢了"); } CHECK(store_cfg(), "恢复后写不进去"); us = fed = last_us = max_gap = 0; } break;
+    case 19: puts("19 标签写到一半复位：开机后补写"); store_load(); memset(tag[1], 0, 16); tag[1][0] = 3; tag[1][2] = 0xFE; us = fed = last_us = max_gap = 0; run_ms(5000); cast_query(&last_cast, q, sizeof q); CHECK(ee_wr && strstr(link_(), q), "没补写: %s", link_()); break;
+    case 20: puts("20 块 0 读成全 0 时绝不写回"); memset(tag[0], 0, 16); tag0_bad = 1; at(1000, 'k', 1, 0); at(1100, 'k', 0, 0); run_ms(30000); CHECK(!ee_wr, "写了 %d 次", ee_wr); break;
+    case 21: puts("21 低于 3.35 V：不亮灯，但摇了照样起卦"); mv = 3300; R8_GLOB_RESET_KEEP = KEEP_RUNNING; shake_at(3000); run_ms(40000); CHECK(!last_cast.timed && has_last && lit_us == 0, "亮 %.1f s", lit_us / 1e6); CHECK(ee_wr, "标签没更新"); CHECK(slept > 20e6, "没睡 %.1f", slept / 1e6); break;
+    case 22: puts("22 低电量时点亮全部 LED，拔掉 USB 立即熄灭"); mv = 3300; at(500, 'v', 1, 0); at(500, 'p', 1, 0); at(1500, 'l', 0, "D"); at(3000, 'v', 0, 0); run_ms(15000); CHECK(lit_us > 2.3e6 && lit_us < 2.8e6, "亮 %.1f s", lit_us / 1e6); break;
+    case 23: puts("23 校时命令缺字段、带杂字都拒绝；网址里 # 后面的去掉"); store_load(); { static const char *const B[] = {"T 2027 2 6", "T 2027 2 6 x 12 30", "T 2027 2 6 17 12 33hello", "T2027 2 6 17 12 33", "T", "T 2027 2 6 17 12 33 9"}; int i; uint32_t old = cfg.sync; us = fed = last_us = max_gap = 0; at(500, 'v', 1, 0); at(500, 'p', 1, 0);
+        for (i = 0; i < 6; i++) at(1000 + 100 * i, 'l', 0, B[i]); at(1700, 'l', 0, "U https://example.org/n#k=542&r=1.2.3"); run_ms(4000); { int e = 0; const char *p = reply; while ((p = strstr(p, "ERR 时间"))) { e++; p++; } CHECK(e == 6 && cfg.sync == old, "拒绝了 %d 条: %s", e, reply); } CHECK(!strcmp(cfg.url, "https://example.org/n"), "%s", cfg.url); } break;
+    case 24: puts("24 昨天摇两次、今天同一时刻摇一次：不摇头"); shake_at(1000); shake_at(18500); shake_at(86400000 + 36000); run_ms(86400000 + 70000); { int i, ok = 0; for (i = 0; i < 4; i++) ok |= fabs(lit_us / 1e6 - 45.45 - 3.0 * i) < 0.3; CHECK(ok, "亮 %.2f s，应为 45.45 + 3 × 下下签次数，摇头会多 1.8", lit_us / 1e6); } break;
     case 10: puts("10 重启后读回第 9 项的最后一卦"); run_ms(1000); CHECK(has_last && !memcmp(&saved, &last_cast, sizeof saved), "不一致"); break;
     }
     CHECK(max_gap < 400000, "最长 %.0f ms 没喂狗", max_gap / 1e3);

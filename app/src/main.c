@@ -17,6 +17,7 @@
 #include "nfc.h"
 #include "usb.h"
 #include "store.h"
+#include "noise.h"
 #include "../../core/rng.h"
 #include "../../core/shake.h"
 #include <stdio.h>
@@ -54,6 +55,9 @@ static void rtc_read(tm_t *t)
         *t = u;
     }
 }
+static uint32_t casts_t[AGAIN_N - 1];       /* 最近几次摇卦的时刻（秒） */
+static uint8_t  casts_n;
+
 static int time_now(lunar_t *l)             /* 时间有效时返回 1 */
 {
     tm_t t;
@@ -65,10 +69,10 @@ static int time_now(lunar_t *l)             /* 时间有效时返回 1 */
 /* ---------- 画面切换 ---------- */
 static void enter(uint8_t m, uint32_t skip)
 {
-    int lit = m != M_OFF && m != M_LINGER;
-    int want = (m == M_WAIT || m == M_SHAKE || m == M_LINGER) && !vbus;
+    int lit = m != M_OFF && m != M_LINGER, want;
 
-    if (lit && !vbus && bat < BAT_CUT_MV) { m = M_OFF; lit = want = 0; }
+    if (lit && !vbus && bat < BAT_CUT_MV) { lit = 0; if (m != M_WAIT && m != M_SHAKE) m = M_OFF; }    /* 不点灯，但还能摇 */
+    want = (m == M_WAIT || m == M_SHAKE || m == M_LINGER) && !vbus;
     mode = m;
     t0 = millis() - skip;
     frame_t = millis() - 100;
@@ -78,20 +82,17 @@ static void enter(uint8_t m, uint32_t skip)
     if (lit) led_on(); else led_off();
 }
 
-/* 用 32.768 kHz 计数器算间隔，睡着时也在走 */
+/* 用 RTC 算间隔（没校过时也在走，睡着时也走）；校时后重新数 */
 static int too_often(void)
 {
-    static uint32_t hist[AGAIN_N - 1];
-    static uint8_t n;
-    uint32_t now = RTC_GetCycle32k(), d;
-    int i, hit = 0;
-    if (n == AGAIN_N - 1) {
-        d = now >= hist[0] ? now - hist[0] : now + RTC_MAX_COUNT - hist[0];
-        hit = d < AGAIN_S * 32768u;
-    }
-    if (hit) { n = 0; return 1; }           /* 摇过头后重新数 */
-    if (n < AGAIN_N - 1) hist[n++] = now;
-    else { for (i = 1; i < n; i++) hist[i - 1] = hist[i]; hist[n - 1] = now; }
+    tm_t t;
+    uint32_t now;
+    int i;
+    rtc_read(&t);
+    now = to_sec(&t);
+    if (casts_n == AGAIN_N - 1 && now - casts_t[0] < AGAIN_S) { casts_n = 0; return 1; }     /* 摇过头后重新数 */
+    if (casts_n < AGAIN_N - 1) casts_t[casts_n++] = now;
+    else { for (i = 1; i < casts_n; i++) casts_t[i - 1] = casts_t[i]; casts_t[casts_n - 1] = now; }
     return 0;
 }
 
@@ -105,7 +106,7 @@ static void do_cast(int random)
     first = ok && l.month == 1 && l.day == 1 && !l.leap &&
             !(has_last && last_cast.has_time && last_cast.t.year == l.year && last_cast.t.month == 1 && last_cast.t.day == 1);
     again = random && too_often();
-    if (random) rng_draw(r);
+    if (random) { noise_mix(); rng_draw(r); }
     meihua_cast(ok ? &l : NULL, random ? r : NULL, &last_cast);
     has_last = 1;
     idle_wakes = 0;
@@ -145,7 +146,10 @@ static void render(void)
     frame_t = now;
     switch (mode) {
     case M_WAIT:   anim_wait(t, fb); if (t >= WAIT_MS) { idle_wakes++; enter(M_OFF, 0); return; } break;
-    case M_SHAKE:  anim_noise(t, seed, fb); break;
+    case M_SHAKE:
+        anim_noise(t, seed, fb);
+        if (t >= SHAKE_MAX_MS + 1000) { do_cast(1); return; }           /* 加速度计中途没了回应：别一直亮着 */
+        break;
     case M_CAST:
         t = hold_xiaxia(t);
         anim_cast(&last_cast, t, fb);
@@ -187,7 +191,8 @@ static void poll_motion(uint32_t now)
     rng_mix(raw);
     if (mode == M_CAST) {                   /* 只看有没有倒过来，不认摇动 */
         int32_t d;
-        if (!flip_ready || a[0] * a[0] + a[1] * a[1] < FLIP_MG * FLIP_MG) return;
+        if (!flip_ready) return;
+        if (a[0] * a[0] + a[1] * a[1] < FLIP_MG * FLIP_MG) { flip_ready = 1; return; }       /* 放平了：重新数 */
         if (!g0[0] && !g0[1]) { g0[0] = a[0]; g0[1] = a[1]; return; }
         d = g0[0] * a[0] + g0[1] * a[1];
         if (d < -FLIP_MG * FLIP_MG) { if (++flip_ready > 20) enter(M_FLIP, 0); }     /* 连续约 0.2 s 才算 */
@@ -255,7 +260,7 @@ static void poll_vbus(void)
     } else {
         usb_off();
         bat = bat_mv();
-        if (mode == M_BATT) enter(M_OFF, 0);
+        if (mode == M_BATT || (bat < BAT_CUT_MV && mode != M_OFF && mode != M_LINGER)) enter(M_OFF, 0);
     }
 }
 
@@ -264,7 +269,7 @@ static void command(char *s)
 {
     char q[64] = "";
     tm_t t;
-    uint32_t c;
+    lunar_t l;
     int v[6], i;
 
     switch (s[0]) {
@@ -273,40 +278,57 @@ static void command(char *s)
         if (has_last) cast_query(&last_cast, q, sizeof q);
         bat = bat_mv();
         usb_print("{\"fw\":\"%s\",\"time\":\"%04d-%02d-%02dT%02d:%02d:%02d\",\"valid\":%d,\"bat\":%d,\"pct\":%d,\"chg\":%d,\"last\":\"%s\",\"url\":\"%s\"}\n",
-                  FW_VERSION, t.y, t.mo, t.d, t.h, t.mi, t.s, cfg.sync && to_sec(&t) >= cfg.sync, bat, bat_pct(bat, vbus), charging(), q, cfg.url);
+                  FW_VERSION, t.y, t.mo, t.d, t.h, t.mi, t.s, time_now(&l), bat, bat_pct(bat, vbus), charging(), q, cfg.url);
         break;
     case 'T':                               /* T 2027 2 6 8 30 0 */
-        for (i = 0, s++; i < 6; i++) v[i] = strtol(s, &s, 10);
+        for (i = 0, s++; i < 6; i++) {      /* 六个数一个不能少，后面也不能有别的东西 */
+            char *e;
+            v[i] = strtol(s, &e, 10);
+            if (*s != ' ' || e == s || (i == 5 && e[strspn(e, " ")])) v[0] = -1;
+            if (e == s) break;
+            s = e;
+        }
+        if (i < 6) { usb_print("ERR 时间不对\n"); break; }
         t = (tm_t){v[0], v[1], v[2], v[3], v[4], v[5]};
         {
-            lunar_t l;
             if (v[4] < 0 || v[4] > 59 || v[5] < 0 || v[5] > 59 || v[0] < 2025 || v[0] > 2060 || v[1] < 0 || v[1] > 12 || v[2] < 0 || v[2] > 31 ||
                 v[3] < 0 || v[3] > 23 || !lunar_from_solar(t.y, t.mo, t.d, t.h, &l)) { usb_print("ERR 时间不对\n"); break; }
         }
-        c = RTC_GetCycle32k();              /* 先确认 32.768 kHz 晶振在走，否则设置函数会一直等 */
-        delay_ms(3);
-        if (RTC_GetCycle32k() == c) { usb_print("ERR 32K 晶振没有起振\n"); break; }
+        if (!x32k_ok()) {                   /* 先确认 32.768 kHz 晶振在走，否则设置函数会一直等 */ usb_print("ERR 32K 晶振没有起振\n"); break; }
         RTC_InitTime(t.y, t.mo, t.d, t.h, t.mi, t.s);
         cfg.sync = to_sec(&t);
+        casts_n = 0;
         usb_print(store_cfg() ? "OK\n" : "ERR 保存失败\n");
         break;
     case 'U':                               /* U https://…  设置网页地址；只有 U 则清空 */
         s += s[1] == ' ' ? 2 : 1;
+        s[strcspn(s, "#")] = 0;             /* 复制来的结果网址：# 后面的旧卦去掉 */
         for (i = 0; s[i] > ' ' && s[i] < 127 && s[i] != '"' && s[i] != '\\'; i++);
         if (s[i] || (i && (strncmp(s, "https://", 8) || i < 12 || i > URL_MAX + 8))) { usb_print("ERR 网址要以 https:// 开头，最长 %d 个字符\n", URL_MAX + 8); break; }
-        memset(cfg.url, 0, sizeof cfg.url);
-        memcpy(cfg.url, s, i);
-        usb_print(store_cfg() ? "OK\n" : "ERR 保存失败\n");
+        {
+            static cfg_t old;
+            old = cfg;
+            memset(cfg.url, 0, sizeof cfg.url);
+            memcpy(cfg.url, s, i);
+            if (!store_cfg()) { cfg = old; usb_print("ERR 保存失败\n"); break; }
+        }
+        usb_print("OK\n");
         if (has_last) nfc_set(cfg.url, &last_cast);
         break;
     case 'I':                               /* 自检：三颗 I2C 芯片、32K 晶振 */
-        c = RTC_GetCycle32k();
-        delay_ms(3);
-        i = RTC_GetCycle32k() != c;
+        i = x32k_ok();
+        noise_mix();
         led_on();
-        usb_print("{\"led\":%d,\"acc\":%d,\"nfc\":%d,\"field\":%d,\"x32k\":%d,\"key\":%d,\"bat\":%d}\n",
-                  led_present(), acc_present(), nfc_present(), nfc_field(), i, key_down(), bat_mv());
+        usb_print("{\"led\":%d,\"acc\":%d,\"nfc\":%d,\"field\":%d,\"x32k\":%d,\"key\":%d,\"rnd\":%d,\"bat\":%d}\n",
+                  led_present(), acc_present(), nfc_present(), nfc_field(), i, key_down(), noise_ok(), bat_mv());
         if (mode == M_OFF) led_off();
+        break;
+    case 'R':                               /* 看 ADC 噪声够不够：top 越小越随机，每个样本的熵 = -log2(top/n) */
+        for (i = 0; i < 2; i++) {
+            noise_t z;
+            noise_stat(&z, i);
+            usb_print("%s{\"src\":\"%s\",\"n\":%d,\"min\":%d,\"max\":%d,\"top\":%d}%s", i ? "," : "[", i ? "bat" : "temp", z.n, z.min, z.max, z.top, i ? "]\n" : "");
+        }
         break;
     case 'D': enter(M_TEST, 0); usb_print("OK\n"); break;
     case 'B': {                             /* 进入升级 */
@@ -331,8 +353,17 @@ static void go_sleep(void)
     led_off();
     usb_off();
     if (idle_wakes >= WAKE_FALSE_N) { idle_wakes = 0; if (wake_ths < WAKE_THS_MAX) wake_ths++; }
-    if (vbus) acc_power_down(); else acc_wake_mode(wake_ths);
     sampling = 0;
+    if (vbus) acc_power_down();
+    else {                                  /* 等加速度计的滤波器稳定，再清掉切换时的误报；这期间照样看着其他信号 */
+        uint32_t t = millis();
+        acc_wake_mode(wake_ths);
+        while (millis() - t < 250) {
+            if (key_down() || vbus_on() != vbus || (nfc_field() && !field_on)) { i2c_on(); return; }
+            wdt_feed();
+        }
+        acc_wake_clear();
+    }
     /* 先看引脚再睡：信号若在入睡前已经到了，就直接处理 */
     while (1) {
         moved = !vbus && acc_int();
@@ -342,7 +373,8 @@ static void go_sleep(void)
             field_on = 0;
             if (nfc_pending()) break;                       /* 手机走了，补写刚才没写成的链接 */
         }
-        board_sleep(!vbus);
+        board_sleep(!vbus, vbus, field_on);
+        if (cfg.sync && !x32k_used()) { cfg.sync = 0; store_cfg(); }        /* 晶振停了，时间不可信 */
     }
     i2c_on();
     rng_mix(ticks());
@@ -368,6 +400,8 @@ int main(void)
     acc_power_down();
     bat = bat_mv();
     rng_mix(bat ^ ticks());
+    noise_mix();
+    if (has_last) nfc_restore(cfg.url, &last_cast);
     if (keep != KEEP_RUNNING && !vbus_on()) enter(M_BATT, USB_BATT_MS - 3000);  /* 刚接上电池：亮 3 s 电量，表示活着 */
 
     while (1) {

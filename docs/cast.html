@@ -29,7 +29,7 @@ button.go{min-width:9em}
 <p class="note" data-t="note"></p>
 </section>
 </main>
-<script src="common.js?v=1"></script>
+<script src="common.js?v=2"></script>
 <script>
 'use strict';
 const L={zh:{name:'梅花签',other:'English',h:'在线起一卦',touch:'心里想好一件事，摇一摇手机，或者点“起卦”。',mouse:'心里想好一件事，点“起卦”，或者按空格键。',go:'起卦',skip:'直接看结果',allow:'允许摇一摇',denied:'没有打开摇一摇，点“起卦”也一样。',ready:'可以摇了',shaking:'摇卦中',stick:'签面点阵',
@@ -72,7 +72,7 @@ function draw(f){
   const k=Math.min(devicePixelRatio||1,3),w=cv.clientWidth,h=cv.clientHeight; if(!w) return;
   if(cv.width!==Math.round(w*k)){ cv.width=Math.round(w*k); cv.height=Math.round(h*k); }
   const s=cv.width/28; cx.setTransform(s,0,0,s,0,0); cx.shadowBlur=0; cx.clearRect(0,0,28,50);
-  cx.fillStyle='#9c1a1a'; cx.beginPath(); cx.roundRect(0,0,28,50,2); cx.fill();
+  cx.fillStyle='#9c1a1a'; cx.beginPath(); if(cx.roundRect) cx.roundRect(0,0,28,50,2); else cx.rect(0,0,28,50); cx.fill();
   for(let i=0;i<128;i++){ const v=f[i],q=Math.pow(v,.6),x=3.8+(i%8)*2.7,y=4.2+(i>>3)*2.7; // 四周对称，倒过来仍对得上
     cx.shadowBlur=v>.02?1.6*s*q:0; cx.shadowColor='#ffb13b'; cx.fillStyle=v>.02?`rgb(${115+140*q|0},${30+150*q|0},${22+50*q|0})`:'#7a1512'; cx.fillRect(x,y,1.5,1.1); }
 }
@@ -102,15 +102,15 @@ function ui(){ $('go').textContent=mode==='wait'||mode==='shake'?T.go:T.skip; if
 function rnd(){ const b=new Uint8Array(1); do crypto.getRandomValues(b); while(b[0]>239); return b[0]; } // 0–239，等概率
 function cast(){
   const d=new Date(),t=lunarOf(d.getFullYear(),d.getMonth()+1,d.getDate(),d.getHours()),r=[rnd(),rnd(),rnd()],[up,lo,mv]=castOf(t,r);
-  c={up,lo,mv,...solve(up,lo,mv)}; url=`index.html#k=${up}${lo}${mv}${t?`&t=${t.join('.')}`:''}&r=${r.join('.')}&w=1`; return t;
+  c={up,lo,mv,...solve(up,lo,mv)}; url=`index.html#k=${up}${lo}${mv}${t?`&t=${t.join('.')}${t.leap?'&l=1':''}`:''}&r=${r.join('.')}&w=1`; return t;
 }
 const leave=()=>{ mode='left'; location.href=url; };
 function start(shook){ cast(); if(shook&&navigator.vibrate) navigator.vibrate(30); if(still.matches) return leave(); enter(shook?'cast':'noise'); }
-function press(){ if(mode==='wait') start(false); else if(mode==='noise'||mode==='cast'||mode==='flip') leave(); }
+function press(){ if(mode==='wait'||mode==='shake') start(false); else if(mode==='noise'||mode==='cast'||mode==='flip') leave(); }
 function step(){
   const u=now()-t0;
   if(mode==='wait') draw(waitFrame(still.matches?3000:u));
-  else if(mode==='shake'){ draw(noiseFrame(u)); cap(T.shaking); }
+  else if(mode==='shake'){ draw(noiseFrame(u)); cap(T.shaking); if(u>6000){ feed=shaker(); start(true); } } // 手机不再给动作数据，也别一直等
   else if(mode==='noise'){ draw(noiseFrame(u)); cap(T.shaking); if(u>900) enter('cast'); }
   else if(mode==='cast'){
     const t=u*RATE; draw(castFrame(c,t)); const n=t<HU?['ben',c.ben]:t<BIAN?['hu',c.hu]:['bian',c.bian];
@@ -126,7 +126,7 @@ function setLang(l){
 $('lang').addEventListener('click',()=>{ const l=lang==='zh'?'en':'zh'; store(l); setLang(l); });
 $('go').addEventListener('click',press); cv.addEventListener('click',press);
 addEventListener('keydown',e=>{ if(e.code==='Space'&&!e.repeat&&!(e.target instanceof HTMLButtonElement)){ e.preventDefault(); press(); } });
-const feed=shaker();
+let feed=shaker();
 const onMotion=e=>{ const k=feed(now(),e.acceleration,e.accelerationIncludingGravity); if(k===1&&mode==='wait') enter('shake'); else if(k===2&&mode==='shake') start(true); };
 if(canShake){
   if(typeof DeviceMotionEvent.requestPermission==='function'){   // iPhone 要先点一下才允许读取动作
@@ -134,7 +134,7 @@ if(canShake){
     $('allow').addEventListener('click',async()=>{ let ok=false; try{ ok=await DeviceMotionEvent.requestPermission()==='granted'; }catch{} $('allow').hidden=ok; if(ok) addEventListener('devicemotion',onMotion); cap(ok?T.ready:T.denied); });
   } else addEventListener('devicemotion',onMotion);
 }
-addEventListener('pageshow',e=>{ if(e.persisted) enter('wait'); });  // 从结果页返回
+addEventListener('pageshow',e=>{ if(e.persisted){ feed=shaker(); enter('wait'); } });  // 从结果页返回
 (function loop(){ step(); requestAnimationFrame(loop); })();
 setLang(firstLang()); plum();
 </script>

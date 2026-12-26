@@ -50,9 +50,7 @@ const uint8_t *pDescr;
 
 /******** 用户自定义分配端点RAM ****************************************/
 __attribute__((aligned(4)))   uint8_t EP0_Databuf[64 + 64 + 64]; //ep0(64)+ep4_out(64)+ep4_in(64)
-__attribute__((aligned(4)))   uint8_t EP1_Databuf[64 + 64]; //ep1_out(64)+ep1_in(64)
 __attribute__((aligned(4)))   uint8_t EP2_Databuf[64 + 64]; //ep2_out(64)+ep2_in(64)
-__attribute__((aligned(4)))   uint8_t EP3_Databuf[64 + 64]; //ep3_out(64)+ep3_in(64)
 
 __attribute__((aligned(4)))   uint8_t g_write_buf[256 + 64]; //每次满256字节再写flash，提升速度
 volatile uint16_t g_buf_write_ptr = 0;
@@ -61,7 +59,7 @@ uint32_t g_tcnt;
 __attribute__((aligned(4))) iap_cmd_t g_iap_cmd;
 
 /* 遥控板修改：APP 首字（0x1000）先不写，只有全部编程和校验都成功后在 END 时才写。
- * 升级失败或中途断电时首字仍为 0xFFFFFFFF → 上电判为“APP 为空”，停在 IAP。 */
+ * 首字是 APP_MARK；升级失败或中途断电时它不在，上电就停在 IAP。每次写完立刻回读比较，不依赖上位机校验得全不全。 */
 static uint32_t g_first_word;
 static uint8_t  g_first_pending;    /* 首字已暂存，尚未写入 */
 static uint8_t  g_bad;              /* 本次升级有编程/校验失败 */
@@ -80,7 +78,7 @@ static uint8_t app_write(uint32_t addr, uint8_t *buf, uint16_t len)
         buf += 4;
         len -= 4;
     }
-    return FLASH_ROM_WRITE(addr, (PUINT32)buf, len);
+    return FLASH_ROM_WRITE(addr, (PUINT32)buf, len) || FLASH_ROM_VERIFY(addr, (PUINT32)buf, len);
 }
 
 /*********************************************************************
@@ -125,10 +123,6 @@ void USB_DevTransProcess(void)
             }
             break;
 
-
-            case UIS_TOKEN_IN | 1:
-                R8_UEP1_CTRL = (R8_UEP1_CTRL & ~MASK_UEP_T_RES) | UEP_T_RES_NAK;
-                break;
 
             case UIS_TOKEN_IN:
             {
@@ -264,12 +258,6 @@ void USB_DevTransProcess(void)
                         case 0x02:
                             R8_UEP2_CTRL = (R8_UEP2_CTRL & ~(RB_UEP_R_TOG | MASK_UEP_R_RES)) | UEP_R_RES_ACK;
                             break;
-                        case 0x81:
-                            R8_UEP1_CTRL = (R8_UEP1_CTRL & ~(RB_UEP_T_TOG | MASK_UEP_T_RES)) | UEP_T_RES_NAK;
-                            break;
-                        case 0x01:
-                            R8_UEP1_CTRL = (R8_UEP1_CTRL & ~(RB_UEP_R_TOG | MASK_UEP_R_RES)) | UEP_R_RES_ACK;
-                            break;
                         default:
                             errflag = 0xFF;                            // 不支持的端点
                             break;
@@ -330,9 +318,7 @@ void USB_DevTransProcess(void)
     {
         R8_USB_DEV_AD = 0;
         R8_UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
-        R8_UEP1_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK | RB_UEP_AUTO_TOG;
         R8_UEP2_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK | RB_UEP_AUTO_TOG;
-        R8_UEP3_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK | RB_UEP_AUTO_TOG;
         R8_USB_INT_FG = RB_UIF_BUS_RST;
     }
     else if (intflag & RB_UIF_SUSPEND)
@@ -415,10 +401,11 @@ void myDevEP2_OUT_Deal(uint8_t l)
 				| (uint32_t) g_iap_cmd.erase.addr[3] << 24);
     	if(addr == APP_CODE_START_ADDR)
     	{
-			s = FLASH_ROM_ERASE(APP_CODE_START_ADDR, APP_CODE_END_ADDR - APP_CODE_START_ADDR);
+			/* 先单独擦掉标记所在的 4 KB，再擦其余部分：中途断电也不会留下有标记的残缺 APP */
+			s = FLASH_ROM_ERASE(APP_CODE_START_ADDR, 0x1000) || FLASH_ROM_ERASE(APP_CODE_START_ADDR + 0x1000, APP_CODE_END_ADDR - APP_CODE_START_ADDR - 0x1000);
 			g_buf_write_ptr = 0;    //计数清零
 			g_first_pending = 0;
-			g_bad = 0;
+			g_bad = s;
 			g_verified = 0;
 			g_flash_write_ptr = APP_CODE_START_ADDR;
     	}
@@ -450,10 +437,12 @@ void myDevEP2_OUT_Deal(uint8_t l)
     case CMD_IAP_END:
         /*结束升级，复位USB，跳转到app*/
         /* 上位机失败时也会发 END：只有全部成功才写首字并跳 APP，否则留在 IAP 继续闪灯 */
-        if (!g_first_pending || g_bad || !g_verified)
+        if (!g_first_pending || g_bad || !g_verified || g_buf_write_ptr || g_first_word != APP_MARK)
             break;
         g_first_pending = 0;
         FLASH_ROM_WRITE(APP_CODE_START_ADDR, (PUINT32)&g_first_word, 4);
+        if (!APP_OK())
+            break;
         R8_USB_CTRL = RB_UC_RESET_SIE;
         R16_PIN_ANALOG_IE &= ~(RB_PIN_USB_DP_PU | RB_PIN_USB_IE);
         R32_PB_CLR = GPIO_Pin_7;    /* 遥控板：LED 熄灭 */

@@ -1,4 +1,4 @@
-/* 软件 I2C（PA12/PA14 不是硬件 I2C 引脚），约 300–400 kHz */
+/* 软件 I2C（PA12/PA14 不是硬件 I2C 引脚），约 350 kHz */
 #ifndef I2C_H
 #define I2C_H
 #include <stdint.h>

@@ -5,7 +5,7 @@
 #include <string.h>
 #undef pSetupReqPak
 
-static const uint8_t DEV[] = {18, 1, 0x00, 0x02, 0x02, 0, 0, 64,
+static const uint8_t DEV[] = {18, 1, 0x00, 0x02, 0x02, 0x02, 0, 64,     /* 子类也要是 02，Windows 自带的串口驱动才认 */
     0x09, 0x12, 0x01, 0x00,                 /* 1209:0001 = pid.codes 的测试用编号，仅限样机 */
     0x00, 0x01, 1, 2, 0, 1};
 static const uint8_t CFG[] = {
@@ -31,7 +31,6 @@ static uint8_t strbuf[2 + 2 * 24];
 static char rx[256], tx[768];
 static uint16_t rx_n, tx_h, tx_t;
 static uint8_t rx_ready, rx_over;
-static uint32_t susp_t;
 
 static void bus_reset(void)
 {
@@ -166,7 +165,7 @@ void usb_poll(void)
     f = R8_USB_INT_FG;
     if (f & RB_UIF_TRANSFER) {
         uint8_t st = R8_USB_INT_ST;
-        if ((st & MASK_UIS_TOKEN) != MASK_UIS_TOKEN)                /* 11 = 空闲，只是 SETUP */
+        if ((st & MASK_UIS_TOKEN) != MASK_UIS_TOKEN) {              /* 11 = 空闲，只是 SETUP */
             switch (st & (MASK_UIS_TOKEN | MASK_UIS_ENDP)) {
             case UIS_TOKEN_IN:
                 if (req == USB_SET_ADDRESS && !(reqtype & 0x60)) {
@@ -200,17 +199,19 @@ void usb_poll(void)
                     R8_UEP2_CTRL = (R8_UEP2_CTRL & ~MASK_UEP_R_RES) | UEP_R_RES_NAK;
                 break;
             }
+            R8_USB_INT_FG = RB_UIF_TRANSFER;                        /* 两者同时来时，手册要求普通事务和 SETUP 各清一次 */
+        }
         if (R8_USB_INT_ST & RB_UIS_SETUP_ACT) setup();
         R8_USB_INT_FG = RB_UIF_TRANSFER;
     } else if (f & RB_UIF_BUS_RST) {
         bus_reset();
         R8_USB_INT_FG = RB_UIF_BUS_RST;
     } else if (f) R8_USB_INT_FG = f;
-    if (!(R8_USB_MIS_ST & RB_UMS_SUSPEND)) susp_t = millis();
     tx_kick();
 }
 
-int usb_active(void) { return powered && configured && millis() - susp_t < 5000; }
+/* 电脑认过就一直算在用，电脑休眠时也不关：关了 USB，电脑醒来就找不到签，要重插才行。这时由 USB 供电，不耗电池 */
+int usb_active(void) { return powered && configured; }
 
 char *usb_line(void)
 {

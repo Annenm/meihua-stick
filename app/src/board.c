@@ -42,6 +42,7 @@ void board_init(void)
 
     if (!(R8_CK32K_CONFIG & RB_CLK_OSC32K_XT)) {                /* 复位后不重复动 32K，RTC 继续走 */
         LSECFG_Capacitance(LSE_CAP);
+        LSECFG_Current(LSE_RCur_200);                           /* 起振用大电流，走稳后在 board_sleep 里调回 */
         LClk32K_Cfg(Clk32K_LSE, ENABLE);
         LClk32K_Select(Clk32K_LSE);
     }
@@ -74,8 +75,8 @@ uint8_t bat_pct(uint16_t mv, int vbus)
     static const uint8_t  p[] = {0,    8,    18,   30,   42,   55,   68,   80,   91,   100};
     int i;
     if (vbus) {
-        if (!charging()) return 100;                            /* 充电芯片已停充 */
-        mv -= 60;                                               /* 充电时端电压偏高 */
+        if (!charging()) { if (mv >= 4100) return 100; }        /* 充满停充；没接电池、保护时也不充，不能都算满 */
+        else mv = mv > 60 ? mv - 60 : 0;                        /* 充电时端电压偏高 */
     }
     if (mv <= v[0]) return 0;
     for (i = 1; i < 10; i++)
@@ -101,21 +102,67 @@ __HIGH_CODE static void aim(void)
     R16_PA_INT_IF = PIN_NFC_FD;
     R16_PB_INT_IF = PB_BITS;
 }
-__INTERRUPT __HIGH_CODE void GPIOA_IRQHandler(void) { aim(); woke = 1; }
-__INTERRUPT __HIGH_CODE void GPIOB_IRQHandler(void) { aim(); woke = 1; }
+/* 中断若恰好落在“查完 woke”和真正入睡之间，芯片照样会睡下去，而信号已经用掉了。
+ * 所以每次引脚中断都把 RTC 闹钟改到 2 ms 后：万一睡着了，马上会再醒来看引脚 */
+__HIGH_CODE static void alarm(uint32_t cyc)
+{
+    uint32_t t;
+    do t = R32_RTC_CNT_32K; while (t != R32_RTC_CNT_32K);
+    t += cyc;
+    if (t >= RTC_MAX_COUNT) t -= RTC_MAX_COUNT;
+    sys_safe_access_enable();
+    R32_RTC_TRIG = t;
+    R8_RTC_MODE_CTRL |= RB_RTC_TRIG_EN;
+    sys_safe_access_disable();
+}
+__INTERRUPT __HIGH_CODE void GPIOA_IRQHandler(void) { aim(); woke = 1; alarm(64); }
+__INTERRUPT __HIGH_CODE void GPIOB_IRQHandler(void) { aim(); woke = 1; alarm(64); }
 __INTERRUPT __HIGH_CODE void RTC_IRQHandler(void)
 {
     R8_RTC_FLAG_CTRL = RB_RTC_TMR_CLR | RB_RTC_TRIG_CLR;
     woke = 1;
 }
 
-void board_sleep(int acc)
+static uint8_t lse_calm;                /* 晶振已走稳：调回额定电流，内部 32K 已关 */
+static int x32k_runs(void)
 {
-    uint32_t t;
+    uint32_t c = RTC_GetCycle32k();
+    delay_ms(2);
+    return RTC_GetCycle32k() != c;
+}
+int x32k_used(void) { return !!(R8_CK32K_CONFIG & RB_CLK_OSC32K_XT); }
+int x32k_ok(void)
+{
+    int i;
+    if (x32k_used()) return x32k_runs();
+    LSECFG_Current(LSE_RCur_200);
+    LClk32K_Select(Clk32K_LSE);                                 /* 之前退回了内部时钟：再给晶振 1.5 s */
+    for (i = 0; i < 750; i++) if (x32k_runs()) return 1;
+    LClk32K_Select(Clk32K_LSI);
+    return 0;
+}
 
+void board_sleep(int acc, int v, int f)
+{
+    /* 睡眠闹钟靠 32K 时钟。晶振没起振就改用内部 32K：走时不准，但不会一睡不醒；校时或自检时再试晶振 */
+    if (x32k_used()) {
+        if (x32k_runs()) {
+            if (!lse_calm) { LSECFG_Current(LSE_RCur_100); LClk32K_Cfg(Clk32K_LSI, DISABLE); lse_calm = 1; }
+        } else {
+            LClk32K_Cfg(Clk32K_LSI, ENABLE);
+            delay_ms(2);
+            LClk32K_Select(Clk32K_LSI);
+            lse_calm = 0;
+        }
+    }
     GPIOA_ModeCfg(PIN_SCL | PIN_SDA, GPIO_ModeIN_Floating);
     GPIOA_ResetBits(PIN_I2C_VCC);
     woke = 0;
+    /* 兜底：每分钟醒一次重看引脚。必须在开引脚中断之前设，否则会盖掉中断里设的 2 ms 闹钟 */
+    alarm(60 * 32768u);
+    R8_RTC_FLAG_CTRL = RB_RTC_TMR_CLR | RB_RTC_TRIG_CLR;
+    PFIC_ClearPendingIRQ(RTC_IRQn);
+    PFIC_EnableIRQ(RTC_IRQn);
     R16_PA_INT_MODE &= ~PIN_NFC_FD;
     R16_PB_INT_MODE &= ~PB_BITS;
     aim();
@@ -125,16 +172,8 @@ void board_sleep(int acc)
     PFIC_EnableIRQ(GPIO_A_IRQn);
     PFIC_EnableIRQ(GPIO_B_IRQn);
 
-    /* 兜底：每分钟醒一次重看引脚。中断恰好落在入睡前一刻时，不至于一直睡下去 */
-    t = RTC_GetCycle32k() + 60 * 32768u;
-    if (t >= RTC_MAX_COUNT) t -= RTC_MAX_COUNT;
-    sys_safe_access_enable();
-    R32_RTC_TRIG = t;
-    R8_RTC_MODE_CTRL |= RB_RTC_TRIG_EN;
-    sys_safe_access_disable();
-    R8_RTC_FLAG_CTRL = RB_RTC_TMR_CLR | RB_RTC_TRIG_CLR;
-    PFIC_EnableIRQ(RTC_IRQn);
-
+    /* 布置好以后再核对一遍：在这之前刚到的信号，aim() 会把它当成“现状”，等不到下一次变化 */
+    if (key_down() || vbus_on() != v || nfc_field() != f || (acc && acc_int())) woke = 1;
     wdt_feed();
     if (!woke) {
         LowPower_Sleep(RB_PWR_RAM2K | RB_PWR_RAM24K | RB_PWR_EXTEND | RB_XT_PRE_EN);
@@ -146,6 +185,9 @@ void board_sleep(int acc)
     PFIC_DisableIRQ(GPIO_A_IRQn);
     PFIC_DisableIRQ(GPIO_B_IRQn);
     PFIC_DisableIRQ(RTC_IRQn);
+    sys_safe_access_enable();
+    R8_RTC_MODE_CTRL &= ~RB_RTC_TRIG_EN;        /* 醒着时不用闹钟，校时函数也要借用这个寄存器 */
+    sys_safe_access_disable();
     R16_PA_INT_EN &= ~PIN_NFC_FD;
     R16_PB_INT_EN &= ~PB_BITS;
 }

@@ -1,7 +1,7 @@
 /* 所有需要上板调的参数都在这里 */
 #ifndef PARAMS_H
 #define PARAMS_H
-#define FW_VERSION          "0.1"
+#define FW_VERSION          "0.2"
 
 /* LED 亮度：峰值电流 = 34 mA × GCC/64 × SL/256，每颗平均再除以 8.29 */
 #define LED_GCC             0x10        /* 0–0x40 */
@@ -21,7 +21,7 @@
 #define WAKE_FALSE_N        3
 
 #define WAIT_MS             8000        /* 拿起后等摇动的时间 */
-#define LINGER_MS           4000        /* 签等熄灭后，还能直接再摇的时间 */
+#define LINGER_MS           5000        /* 签等熄灭后，还能直接再摇的时间 */
 #define USB_BATT_MS         10000       /* 插上 USB 显示电量的时间 */
 #define KEY_LONG_MS         1000
 #define XIAXIA_HOLD_MS      3000        /* “下下签”多停一会儿，等人把签倒过来（否极泰来） */

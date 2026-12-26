@@ -27,6 +27,7 @@ int cast_query(const cast_t *c, char *o, int cap)
         n = put(o, n, cap, ".");    n = putn(o, n, cap, c->t.month);
         n = put(o, n, cap, ".");    n = putn(o, n, cap, c->t.day);
         n = put(o, n, cap, ".");    n = putn(o, n, cap, c->t.hour);
+        if (c->t.leap) n = put(o, n, cap, "&l=1");         /* 闰月，只用于网页显示日期 */
     }
     if (!c->timed) {
         n = put(o, n, cap, "&r=");  n = putn(o, n, cap, c->r[0]);

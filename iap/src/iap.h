@@ -19,6 +19,11 @@
 #define        APP_CODE_END_ADDR          0x00070000
 
 
+/* APP 的第一个字固定是这个标记，升级时最后才写。只认标记，不去猜擦除后读出来是什么：
+ * CH592 的程序闪存擦除后用指针读不是 0xFFFFFFFF（沁恒库里把 0xF5F9BDA9 当作未写过） */
+#define        APP_MARK        0x4D485037UL
+#define        APP_OK()        (*(volatile uint32_t *)APP_CODE_START_ADDR == APP_MARK)
+
 #define     USE_EEPROM_FLAG     0
 
 #define    jumpApp   ((  void  (*)  ( void ))  ((int*)APP_CODE_START_ADDR))
@@ -80,9 +85,7 @@ typedef union _IAP_CMD_STRUCT
 } iap_cmd_t;
 
 extern uint8_t EP0_Databuf[64 + 64 + 64];    //ep0(64)+ep4_out(64)+ep4_in(64)
-extern uint8_t EP1_Databuf[64 + 64];    //ep1_out(64)+ep1_in(64)
 extern uint8_t EP2_Databuf[64 + 64];    //ep2_out(64)+ep2_in(64)
-extern uint8_t EP3_Databuf[64 + 64];    //ep3_out(64)+ep3_in(64)
 extern uint32_t g_tcnt;
 
 extern void my_memcpy(void *dst, const void *src, uint32_t l);

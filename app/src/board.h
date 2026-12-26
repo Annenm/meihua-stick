@@ -35,7 +35,9 @@ int      charging(void);
 void     chrg_pull(int vbus);           /* 只在插 USB 时上拉 CHRG */
 uint16_t bat_mv(void);
 uint8_t  bat_pct(uint16_t mv, int vbus);
-/* 睡到有引脚变化为止；acc = 是否允许加速度计唤醒 */
-void     board_sleep(int acc);
+/* 睡到有引脚变化为止；acc = 是否允许加速度计唤醒；v、f = 调用者已经知道的 USB 和手机状态，和现在不符就不睡 */
+void     board_sleep(int acc, int v, int f);
+int      x32k_used(void);               /* 现在用的是晶振（0 = 已退回内部 32K，时间不可信） */
+int      x32k_ok(void);                 /* 晶振在走；已退回内部时钟时会再试一次，最多约 1.5 s */
 void     enter_iap(void);
 #endif

@@ -14,6 +14,7 @@
 	.global	_start
 	.align	1
 _start:
+	.word	0x4D485037	/* APP valid mark, same as iap/src/iap.h; as an instruction it is "lui x0" = no-op */
 	j	handle_reset
 
     .section    .vector,"ax",@progbits

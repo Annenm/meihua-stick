@@ -20,14 +20,17 @@ void acc_sample_mode(void)
 
 void acc_wake_mode(uint8_t ths)
 {
-    uint8_t src;
     static const uint8_t r[] = {0x20, 0x0C, 0x10, 0x20};    /* 12.5 Hz 低功耗；锁存；INT1 = 唤醒事件 */
     i2c_reg(ADDR_ACC, 0x25, 0x00);                          /* ±2 g */
     i2c_reg(ADDR_ACC, 0x34, ths & 0x3F);
     i2c_reg(ADDR_ACC, 0x35, 0x00);
     i2c_write(ADDR_ACC, 0x20, r, 4);
     i2c_reg(ADDR_ACC, 0x3F, 0x20);
-    delay_ms(250);                                          /* 等滤波器稳定，再清掉切换时的误报 */
+}
+
+void acc_wake_clear(void)
+{
+    uint8_t src;
     i2c_read(ADDR_ACC, 0x38, &src, 1, 0);
 }
 

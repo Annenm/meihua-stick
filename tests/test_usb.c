@@ -76,6 +76,6 @@ int main(void)
     for (l = 0; l < 3; l++) { int len = l == 0 ? 10 : l == 1 ? 128 : 400, pk = 0; tx_t = tx_h; tx_busy = tx_zlp = 0; memset(big, 'a' + l, sizeof big); usb_print("%.*s", len > 299 ? 299 : len, big); if (len > 299) usb_print("%.*s", len - 299, big);
         for (n = 0;;) { R8_UEP2_CTRL |= 2; usb_poll(); if (!tx_busy) break; i = R8_UEP2_T_LEN; memcpy(got + n, ep2 + 64, i); n += i; pk++; fire(RB_UIF_TRANSFER, UIS_TOKEN_IN | 2); while (tx_busy) { i = R8_UEP2_T_LEN; memcpy(got + n, ep2 + 64, i); n += i; pk++; fire(RB_UIF_TRANSFER, UIS_TOKEN_IN | 2); } }
         CHECK(n == len && got[0] == 'a' + l && got[n - 1] == 'a' + l); CHECK(pk == len / 64 + 1); }
-    R8_USB_MIS_ST = RB_UMS_SUSPEND; now = 6000; usb_poll(); CHECK(!usb_active()); R8_USB_MIS_ST = 0; usb_poll(); CHECK(usb_active()); usb_off(); CHECK(!usb_active());
+    R8_USB_MIS_ST = RB_UMS_SUSPEND; now = 6000; usb_poll(); CHECK(usb_active()); R8_USB_MIS_ST = 0; usb_poll(); CHECK(usb_active()); usb_off(); CHECK(!usb_active());
     printf(fails ? "USB %d 处失败\n" : "USB 枚举与收发 通过\n", fails); return fails != 0;
 }

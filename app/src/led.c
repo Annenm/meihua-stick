@@ -30,6 +30,7 @@ void led_show(fb_t fb)
 {
     uint8_t b[128];
     int r, c;
+    if (!on) return;                                    /* 电量太低时不点灯，但流程照走 */
     for (c = 0; c < 8; c++)
         for (r = 0; r < 16; r++)
             b[c * 16 + r] = (fb[r][c] * fb[r][c] + 254) / 255;  /* 伽马约 2.0 */
